@@ -969,6 +969,17 @@ $routes['socials.refresh'] = function () {
     return [];
 };
 
+$routes['socials.audience_refresh'] = function () {
+    require_write();
+    need('socials.manage');
+    if (!social_enabled()) fail('Connect Apify in Socials to fetch audience counts.', 503);
+    $queued = db_exec("UPDATE social_accounts SET next_sync=NULL, last_error=NULL,
+        last_attempt=CASE WHEN run_id IS NULL THEN NULL ELSE last_attempt END,
+        sync_status=CASE WHEN run_id IS NULL THEN 'pending' ELSE 'syncing' END
+        WHERE is_active=1 AND (locked_until IS NULL OR locked_until<?)", [now()]);
+    return ['queued'=>$queued];
+};
+
 /** Process one due profile while admins are viewing analytics. Cron handles unattended sync. */
 $routes['socials.poll'] = function () {
     require_write();

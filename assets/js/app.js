@@ -130,7 +130,7 @@ const PAGES = {
   socials: { label: 'Overview', ic: '◎', perm: ['metrics.view', 'socials.manage'], title: 'Social Overview', sub: 'Today’s published posts and connected profile analytics.' },
   tracking: { label: 'Content Tracking', ic: '▦', perm: 'content.view', title: 'Content calendar', sub: 'Plan and track posts across your social channels.' },
   'social-feed': { label: 'Published Feed', ic: '▦', perm: ['metrics.view', 'socials.manage'], title: 'Published Feed', sub: 'Browse imported posts by publication date.' },
-  audience: { label: 'Audience', ic: '↗', perm: 'metrics.view', title: 'Our audience.', sub: 'Manual follower snapshots and growth over time.' },
+  audience: { label: 'Audience', ic: '↗', perm: 'metrics.view', title: 'Audience', sub: 'Follower and subscriber counts from connected profiles.' },
   reports: { label: 'Reports', ic: '◔', perm: 'reports.view', title: 'Publishing reports', sub: 'Completion, consistency and team performance by month.' },
   overview: { label: 'Publishing overview', perm: 'dashboard.view', title: 'Publishing overview', sub: 'Publishing performance and planning.' },
   sec: { section: 'Workspace' },
@@ -1372,20 +1372,51 @@ async function renderSocials() {
 }
 
 async function renderAudience() {
-  const m = await get('metrics.get');
-  S.metrics = m;
-  const known = Object.values(m.current).filter(v => v != null);
-  const totals = [...m.history].reverse().map(h => [h.date, Object.values(h.values).filter(v => v != null).reduce((a, b) => a + Number(b), 0)]);
-  $('#view').innerHTML = `
-  <div class="row between" style="margin-bottom:18px"><h2>Current audience <span class="weeklabel">${m.updated ? 'Last updated ' + pretty(m.updated, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Not entered yet'}</span></h2>${can('metrics.update') ? '<button class="primary" id="metrics">Update audience counts</button>' : ''}</div>
-  <div class="three"><div class="card"><div class="muted">Combined audience</div><div class="big">${known.length ? known.reduce((a, b) => a + Number(b), 0).toLocaleString() : '—'}</div><div class="statline">${known.length} / ${activePlatforms().length} platforms updated · not unique people</div>${sparkline(totals, '#00d8c6', 600, 90)}</div>
-    <div class="card"><div class="eyebrow">How this works</div><p class="muted" style="line-height:1.8;margin-top:10px">Platform accounts aren’t connected. Enter our real totals from each app — weekly works well. Each update is saved as a dated snapshot so we can see growth over time.</p></div></div>
-  <div class="section"><h2>Growth by platform</h2>${growthHTML(m)}</div>
-  <div class="section card"><h2>Snapshot history</h2><div class="tablewrap"><table class="grid" style="margin-top:12px"><thead><tr><th>Date</th>${S.platforms.map(p => `<th>${esc(p.name)}</th>`).join('')}<th>By</th><th>Note</th>${can('metrics.update') ? '<th></th>' : ''}</tr></thead><tbody>
-    ${m.history.length ? m.history.map(h => `<tr><td><b>${pretty(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}</b></td>${S.platforms.map(p => `<td>${metricNumber(h.values[p.id])}</td>`).join('')}<td class="muted">${esc(h.by || '')}</td><td class="muted">${esc(h.note)}</td>${can('metrics.update') ? `<td><button class="iconbtn danger" data-delbatch="${h.id}">Delete</button></td>` : ''}</tr>`).join('') : `<tr><td colspan="${S.platforms.length + 4}" class="muted">No snapshots yet.</td></tr>`}
-  </tbody></table></div></div>`;
-  $('#metrics') && ($('#metrics').onclick = openMetrics);
-  $$('[data-delbatch]').forEach(b => b.onclick = async () => { if (await confirmBox('Delete this snapshot?', 'This removes one dated set of audience counts from the history.', 'Delete') && await act('metrics.delete', { id: Number(b.dataset.delbatch) }, 'Snapshot deleted')) render(); });
+  const data = await get('socials.list');
+  if (S.page !== 'audience') return;
+  const accounts = data.accounts;
+  const known = accounts.filter(account => account.followers != null);
+  const total = known.length ? known.reduce((sum, account) => sum + account.followers, 0) : null;
+  const pending = accounts.some(account => ['pending','syncing'].includes(account.status));
+  const syncing = data.configured && pending;
+  const canFetch = can('socials.manage') && data.configured && accounts.length;
+  const history = accounts.flatMap(account => account.history.map(day => ({
+    date:day.date, label:account.label, handle:account.handle, followers:day.followers,
+  }))).sort((a,b) => b.date.localeCompare(a.date) || a.label.localeCompare(b.label)).slice(0,60);
+  $('#view').innerHTML = `<div ${canFetch ? 'data-social-poll' : ''}>
+    <div class="row between"><h2>Current audience</h2><div class="row">
+      <button type="button" id="audience-profiles">Connected profiles →</button>
+      ${canFetch ? `<button type="button" class="primary" id="audience-fetch" ${syncing ? 'disabled' : ''}>${syncing ? 'Fetching counts…' : 'Fetch audience counts'}</button>` : ''}
+    </div></div>
+    <section class="section card"><div class="muted">Combined followers and subscribers</div>
+      <div class="big">${metricNumber(total)}</div>
+      <div class="muted small">${known.length} of ${accounts.length} connected profiles reporting · People may follow more than one platform.</div>
+      ${accounts.length ? '' : '<p class="muted">Link profiles in Socials to fetch audience counts.</p>'}
+      ${accounts.length && !data.configured ? '<p class="muted">Connect Apify in Socials to fetch audience counts.</p>' : ''}
+    </section>
+    ${accounts.length ? `<section class="section"><h2>Growth by profile</h2>${socialCards(accounts)}</section>` : ''}
+    ${accounts.some(account => account.error) ? `<p class="notice warn">${accounts.filter(account => account.error).map(account => esc(account.label + ': ' + account.error)).join(' · ')}</p>` : ''}
+    <section class="section card"><h2>Snapshot history</h2>
+      ${history.length ? `<div class="tablewrap"><table class="grid"><thead><tr><th scope="col">Date</th><th scope="col">Platform</th><th scope="col">Profile</th><th scope="col">Followers / subscribers</th></tr></thead>
+        <tbody>${history.map(day => `<tr><td>${esc(customerDateLabel(day.date))}</td><td>${esc(day.label)}</td><td>@${esc(day.handle)}</td><td>${metricNumber(day.followers)}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="muted">Fetched counts will appear here after the first sync.</p>'}
+    </section></div>`;
+  $('#audience-profiles').onclick = () => go('socials');
+  const fetchButton = $('#audience-fetch');
+  if (fetchButton) fetchButton.onclick = async () => {
+    fetchButton.disabled = true;
+    fetchButton.textContent = 'Fetching counts…';
+    const result = await act('socials.audience_refresh', {});
+    if (S.page === 'audience') await refresh();
+    if (result && S.page === 'audience' && !S.busy) {
+      try {
+        await post('socials.poll');
+        if (S.page === 'audience') await refresh();
+      } catch (e) {
+        // The scheduled poll will retry.
+      }
+    }
+  };
 }
 async function openMetrics() {
   const m = S.metrics && S.page === 'audience' ? S.metrics : await get('metrics.get');
@@ -1713,7 +1744,7 @@ setInterval(() => {
   const newToday = localDate(new Date());
   if (newToday !== today) today = newToday;
   if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && !S.busy && !$('.searchresults')
-    && ['company', 'overview', 'tracking', 'socials', 'social-feed'].includes(S.page) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    && ['company', 'overview', 'tracking', 'socials', 'social-feed', 'audience'].includes(S.page) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
     const y = window.scrollY; render().then(() => window.scrollTo(0, y));
   }
 }, 60000);
@@ -1721,7 +1752,7 @@ setInterval(() => {
 // Let open admin analytics screens start and collect due jobs without cron.
 setInterval(async () => {
   const page = S.page;
-  if (!['socials', 'social-feed', 'overview'].includes(page) || !can('socials.manage') || S.busy ||
+  if (!['socials', 'social-feed', 'overview', 'audience'].includes(page) || !can('socials.manage') || S.busy ||
       document.visibilityState !== 'visible' || $('dialog[open]') ||
       !$('[data-social-poll]')) return;
   try {
