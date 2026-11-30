@@ -154,6 +154,16 @@ function customer_import_rows(array $rows, bool $write): array
     return $counts;
 }
 
+function customer_signup_daily(string $from, string $to): array
+{
+    if ($from > $to) return [];
+    return db_all(
+        'SELECT signup_day AS day, COUNT(*) AS count FROM (SELECT MIN(signup_date) AS signup_day FROM customers GROUP BY person_key) first_signup
+         WHERE signup_day BETWEEN ? AND ? GROUP BY signup_day ORDER BY signup_day',
+        [$from, $to]
+    );
+}
+
 function customer_report(string $from, string $to, string $query, int $page): array
 {
     $coverage = setting('customer_data_through');
@@ -161,11 +171,7 @@ function customer_report(string $from, string $to, string $query, int $page): ar
     $start = $from ?: $first;
     $last = $coverage ?: db_val('SELECT MAX(signup_date) FROM customers');
     $end = $to && $last ? min($to, $last) : ($to ?: $last);
-    $daily = $start && $end && $start <= $end ? db_all(
-        'SELECT signup_day AS day, COUNT(*) AS count FROM (SELECT MIN(signup_date) AS signup_day FROM customers GROUP BY person_key) first_signup
-         WHERE signup_day BETWEEN ? AND ? GROUP BY signup_day ORDER BY signup_day',
-        [$start,$end]
-    ) : [];
+    $daily = $start && $end ? customer_signup_daily($start, $end) : [];
     $completeEnd = min($end ?: date('Y-m-d'), date('Y-m-d', strtotime('-1 day')));
     if ($coverage && $completeEnd >= $coverage) $completeEnd = date('Y-m-d', strtotime($coverage . ' -1 day'));
     $completeDays = $start && $end && $start <= $completeEnd ? (int)(new DateTimeImmutable($start))->diff(new DateTimeImmutable($completeEnd))->days + 1 : 0;

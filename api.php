@@ -199,9 +199,20 @@ $routes['boot'] = function () {
 $routes['company.overview'] = function () {
     need('dashboard.view');
     $hasCustomers = can('customers.view') || can('customers.manage');
+    $days = (int)in('days', 30);
+    if (!in_array($days, [7, 30, 90], true)) $days = 30;
+    $today = date('Y-m-d');
+    $from = date('Y-m-d', strtotime('-' . ($days - 1) . ' days'));
+    $coverage = $hasCustomers ? setting('customer_data_through') : null;
+    $trends = [];
+    if ($hasCustomers) {
+        $through = $coverage ? min($today, $coverage) : null;
+        $trends['customers'] = ['from'=>$from, 'to'=>$through, 'daily'=>$through ? customer_signup_daily($from, $through) : []];
+    }
     $audience = [];
     $posts = null;
     $views = null;
+    $recent = [];
     if (can('metrics.view') || can('socials.manage')) {
         $channelViews = [];
         foreach (social_dashboard_data() as $account) {
@@ -233,6 +244,10 @@ $routes['company.overview'] = function () {
             if ($count !== null) $lastViews = max($lastViews ?? 0, $count);
         }
         if (!$hasChannelTotal && $lastViews !== null) $views = ($views ?? 0) + $lastViews;
+        $recent = social_published_feed(4);
+        $daily = array_count_values(array_column(social_published_feed(null, $from, date('Y-m-d', strtotime('+1 day'))), 'workspace_date'));
+        $trends['publishing'] = ['from'=>$from, 'to'=>$today, 'daily'=>array_map(
+            fn($day, $count) => ['day'=>$day, 'count'=>$count], array_keys($daily), array_values($daily))];
     }
     $activity = can('activity.view') ? activity_rows(8, 0, []) : [];
     if ($hasCustomers) {
@@ -244,8 +259,9 @@ $routes['company.overview'] = function () {
     }
     return [
         'customers'=>$hasCustomers ? (int)db_val('SELECT COUNT(DISTINCT person_key) FROM customers') : null,
-        'customer_coverage'=>$hasCustomers ? setting('customer_data_through') : null,
-        'posts'=>$posts,'views'=>$views,'audience'=>$audience,'activity'=>array_slice($activity,0,8),
+        'customer_coverage'=>$coverage,
+        'posts'=>$posts,'views'=>$views,'audience'=>$audience,'activity'=>array_slice($activity,0,5),
+        'trends'=>$trends,'recent_posts'=>$recent,
     ];
 };
 

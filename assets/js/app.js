@@ -339,33 +339,84 @@ function openCustomerDatePicker(input, trigger, today) {
   });
 }
 
+const companyView = {days:30, metric:'customers'};
+
 async function renderCompany() {
-  const d = await get('company.overview');
-  if (S.page !== 'company') return;
-  const audience = Object.entries(d.audience);
+  const days = companyView.days;
+  const d = await get('company.overview', {days});
+  if (S.page !== 'company' || companyView.days !== days) return;
+  const audience = Object.entries(d.audience).sort((a,b) => b[1] - a[1]);
   const totalAudience = audience.length ? audience.reduce((total, [,count]) => total + count, 0) : null;
+  const analytics = canViewSocials();
   const tiles = [
-    ...(d.customers === null ? [] : [['Total customers', d.customers, d.customer_coverage ? 'Export through ' + customerDateLabel(d.customer_coverage) : 'Import a customer CSV to get started', 'customers']]),
-    ...(can('metrics.view') || can('socials.manage') ? [
-      ['Content published', d.posts, 'Imported posts from connected profiles', 'social-feed'],
-      ['Total views', d.views, 'Reported channel and post views', 'social-feed'],
-      ['Followers and subscribers', totalAudience, `${audience.length} platform${audience.length === 1 ? '' : 's'} reporting`, 'socials']
+    ...(d.customers === null ? [] : [['Customers', d.customers, d.customer_coverage ? 'Export through ' + customerDateLabel(d.customer_coverage) : 'Import a CSV to get started', 'customers', '◎', 'mint']]),
+    ...(analytics ? [
+      ['Content published', d.posts, 'Imported from connected profiles', 'social-feed', '▦', 'blue'],
+      ['Total views', d.views, 'Reported channel and post views', 'social-feed', '▷', 'lilac'],
+      ['Followers and subscribers', totalAudience, `${audience.length} reporting platform${audience.length === 1 ? '' : 's'}`, 'socials', '↗', 'gold']
     ] : []),
   ];
+  const trends = Object.keys(d.trends);
+  if (!trends.includes(companyView.metric)) companyView.metric = trends[0];
   $('#view').innerHTML = `
-  ${tiles.length ? `<div class="statgrid company-kpis">${tiles.map(([label,value,note,page]) => `<button class="card company-kpi" data-company-page="${page}">
-      <span class="row between"><span class="muted">${label}</span><span aria-hidden="true">↗</span></span>
-      <strong class="big">${metricNumber(value)}</strong><span class="statline">${esc(note)}</span></button>`).join('')}</div>` : ''}
-  <div class="section three company-panels">
-    <section class="card"><div class="row between"><h2>Activity feed</h2>${can('activity.view') ? '<button data-company-page="activity">View activity log →</button>' : ''}</div>
-      <div class="list section">${d.activity.length ? d.activity.map(activityLine).join('') : '<p class="muted">No activity to show.</p>'}</div>
-    </section>
-    ${can('metrics.view') || can('socials.manage') ? `<section class="card"><h2>Social audience</h2>
-      <div class="list section">${audience.length ? audience.map(([label,count]) => `<div class="li"><span class="grow">${esc(label)}</span><strong>${metricNumber(count)}</strong></div>`).join('') : '<p class="muted">Connect social profiles to see audience totals.</p>'}</div>
-      ${audience.length ? '<p class="muted small">People may follow more than one platform.</p>' : ''}
+  ${tiles.length ? `<div class="statgrid company-kpis">${tiles.map(([label,value,note,page,glyph,tone]) => `<button class="card company-kpi" data-company-page="${page}" data-kpi-tone="${tone}">
+      <span class="row between"><span class="company-kpi-icon" aria-hidden="true">${glyph}</span><span class="company-kpi-arrow" aria-hidden="true">↗</span></span>
+      <span class="company-kpi-label">${label}</span><strong class="big">${metricNumber(value)}</strong><span class="statline">${esc(note)}</span></button>`).join('')}</div>` : ''}
+  <div class="section company-insights">
+  ${trends.length || analytics ? `<div class="company-stack">
+    ${trends.length ? `<section class="card company-trend"><div class="row between">
+      <h2>Performance over time</h2><div class="company-segment" role="group" aria-label="Trend date range">${[7,30,90].map(n =>
+        `<button type="button" data-company-days="${n}" aria-pressed="${n===days}">${n}D</button>`).join('')}</div></div>
+      ${trends.length > 1 ? `<div class="row company-trend-options" role="group" aria-label="Trend metric">${trends.map(metric =>
+        `<button type="button" data-company-metric="${metric}" aria-pressed="${metric===companyView.metric}">${metric==='customers'?'Customer signups':'Published posts'}</button>`).join('')}</div>` : ''}
+      <div id="company-trend-plot"></div></section>` : ''}
+    ${analytics ? `<section class="card"><div class="row between"><h2>Recent posts</h2><button class="iconbtn company-panel-link" data-company-page="social-feed">Published feed →</button></div>
+      ${d.recent_posts.length ? `<div class="company-recent">${d.recent_posts.map(item => `<button type="button" class="company-recent-row" data-company-page="social-feed/${esc(item.workspace_date)}">
+        ${publishedVisual(item,true)}<span class="company-recent-text"><strong>${esc(item.caption || 'Published post')}</strong>
+          <small>${esc(item.label)} · ${esc(item.published_label)}</small></span><span class="muted" aria-hidden="true">›</span></button>`).join('')}</div>`
+        : '<p class="muted">Published posts will appear after a social sync.</p>'}
     </section>` : ''}
+  </div>` : ''}
+  <div class="company-stack">
+    ${analytics ? `<section class="card company-audience"><div class="row between"><h2>Social audience</h2><button class="iconbtn company-panel-link" data-company-page="socials">View profiles →</button></div>
+      ${audience.length ? `<div class="company-audience-total"><strong class="big">${metricNumber(totalAudience)}</strong><span class="muted small">Followers and subscribers</span></div>
+        <div class="company-audience-bars">${audience.map(([label,count],i) => {
+          const share=totalAudience ? count/totalAudience*100 : 0;
+          return `<div class="company-audience-item"><div class="row between"><span>${esc(label)}</span><strong>${metricNumber(count)}</strong></div>
+            <div class="company-audience-track" aria-hidden="true"><i data-bar-tone="${i%5}" style="width:${share.toFixed(2)}%"></i></div></div>`;
+        }).join('')}</div>
+        <p class="muted small">People may follow more than one platform.</p>` : '<p class="muted">Connect social profiles to see audience totals.</p>'}
+    </section>` : ''}
+    <section class="card"><div class="row between"><h2>Activity feed</h2>${can('activity.view') ? '<button class="iconbtn company-panel-link" data-company-page="activity">Activity log →</button>' : ''}</div>
+      <div class="list company-activity">${d.activity.length ? d.activity.map(activityLine).join('') : '<p class="muted">No activity to show.</p>'}</div>
+    </section>
+  </div>
   </div>`;
-  $$('[data-company-page]').forEach(b => b.onclick = () => go(b.dataset.companyPage));
+  $$('[data-company-page]').forEach(b => b.onclick = () => {
+    const page = b.dataset.companyPage;
+    if (page.startsWith('social-feed/')) socialCalendar.platform = 'all';
+    return go(page);
+  });
+  bindPublishedImages($('#view'));
+  const plot = () => {
+    const metric = companyView.metric, trend = d.trends[metric];
+    if (!trend) return;
+    const customer = metric === 'customers';
+    const series = customerSeries(trend);
+    const total = series.at(-1)?.total ?? 0;
+    $('#company-trend-plot').innerHTML = `<div class="company-trend-summary"><strong>${series.length ? metricNumber(total) : '—'}</strong>
+      <span>${customer ? 'customer signups' : 'imported posts'}</span></div>
+      ${customerChart(series,false,{title:customer?'Daily customer signups':'Daily published posts', empty:customer?'No customer export covers this period.':'No published posts in this period.'})}`;
+    bindCustomerCharts(series, customer ? d.customer_coverage : null, customer ? 'new customers' : 'published posts');
+    $$('[data-company-metric]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.companyMetric===metric)));
+  };
+  $$('[data-company-metric]').forEach(b => b.onclick = () => {companyView.metric=b.dataset.companyMetric; plot();});
+  $$('[data-company-days]').forEach(b => b.onclick = async () => {
+    companyView.days = Number(b.dataset.companyDays);
+    await refresh();
+    $(`[data-company-days="${companyView.days}"]`)?.focus();
+  });
+  plot();
 }
 
 function customerSeries(report) {
@@ -379,25 +430,27 @@ function customerSeries(report) {
   return labels.map(day => ({day, count:points[day] || 0, total:total += points[day] || 0}));
 }
 
-function customerChart(series, cumulative) {
-  const title = cumulative ? 'Cumulative customers' : 'New customers per day';
-  if (!series.length) return `<section class="card"><h2>${title}</h2><div class="empty">No customers in this period.</div></section>`;
+function customerChart(series, cumulative, options = {}) {
+  const title = options.title || (cumulative ? 'Cumulative customers' : 'New customers per day');
+  if (!series.length) return `<section class="card"><h2>${title}</h2><div class="empty">${esc(options.empty || 'No customers in this period.')}</div></section>`;
   const values = series.map(p => cumulative ? p.total : p.count);
   const width = 480, height = 158, left = 40, right = 464, top = 12, baseline = 131;
-  const peak = Math.max(1, ...values);
+  const max = Math.max(1, ...values);
+  const tickStep = Math.ceil(max/4);
+  const peak = Math.ceil(max/tickStep)*tickStep;
   const x = i => left + (i + 0.5) * (right-left)/series.length;
   const y = v => baseline - v/peak * (baseline-top);
   const coords = values.map((v,i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`);
   const step = Math.max(1, Math.ceil(series.length/6));
-  const grid = [0,.25,.5,.75,1].map(fraction => `<line x1="${left}" x2="${right}" y1="${y(peak*fraction)}" y2="${y(peak*fraction)}"/>
-    <text x="${left-6}" y="${y(peak*fraction)+4}" text-anchor="end">${Math.round(peak*fraction).toLocaleString()}</text>`).join('');
+  const grid = Array.from({length:peak/tickStep+1}, (_, i) => i*tickStep).map(tick => `<line x1="${left}" x2="${right}" y1="${y(tick)}" y2="${y(tick)}"/>
+    <text x="${left-6}" y="${y(tick)+4}" text-anchor="end">${tick.toLocaleString()}</text>`).join('');
   const bars = values.map((v,i) => {
     const bar = (right-left)/series.length*.68;
     return `<rect x="${x(i)-bar/2}" y="${y(v)}" width="${bar}" height="${baseline-y(v)}" rx="1" class="customer-chart-bar"/>`;
   }).join('');
   const marks = series.map((p,i) => i % step === 0 ? `<text x="${x(i)}" y="149" text-anchor="middle">${pretty(p.day)}</text>` : '').join('');
   return `<section class="card customer-chart-card"><h2>${title}</h2>
-    <svg class="customer-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}">
+    <svg class="customer-chart" data-peak="${peak}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}">
       ${grid}${marks}
       ${cumulative ? `<polygon points="${x(0)},${baseline} ${coords.join(' ')} ${x(values.length-1)},${baseline}" class="customer-chart-area"/>
         <polyline points="${coords.join(' ')}" class="customer-chart-line"/>
@@ -409,7 +462,7 @@ function customerChart(series, cumulative) {
   </section>`;
 }
 
-function bindCustomerCharts(series, partialDay) {
+function bindCustomerCharts(series, partialDay, unit = 'new') {
   $$('.customer-chart-card').forEach(card => {
     const graph = $('.customer-chart', card), input = $('.customer-chart-selector', card);
     const cursor = $('.customer-chart-cursor', graph), point = $('.customer-chart-point', graph);
@@ -421,16 +474,18 @@ function bindCustomerCharts(series, partialDay) {
       cursor.setAttribute('x2', x);
       if (point) {
         point.setAttribute('cx', x);
-        point.setAttribute('cy', 131 - day.total/Math.max(1, series.at(-1).total)*119);
+        point.setAttribute('cy', 131 - day.total/Number(graph.dataset.peak)*119);
       }
-      const description = `${customerDateLabel(day.day)}${day.day === partialDay ? ' (partial)' : ''} · ${metricNumber(day.count)} new · ${metricNumber(day.total)} in period to date`;
+      const description = `${customerDateLabel(day.day)}${day.day === partialDay ? ' (partial)' : ''} · ${metricNumber(day.count)} ${unit} · ${metricNumber(day.total)} in period to date`;
       input.setAttribute('aria-valuetext', description);
       $('.customer-chart-caption', card).textContent = description;
     };
     input.oninput = () => select(Number(input.value));
     graph.onpointermove = event => {
-      const rect = graph.getBoundingClientRect();
-      const x = ((event.clientX-rect.left)/rect.width*480-40)/424;
+      const matrix = graph.getScreenCTM();
+      if (!matrix) return;
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      const x = (point.x-40)/424;
       select(Math.min(series.length-1, Math.max(0, Math.floor(x*series.length))));
     };
     graph.onclick = graph.onpointermove;
