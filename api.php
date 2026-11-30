@@ -194,6 +194,135 @@ $routes['boot'] = function () {
     ];
 };
 
+/* ===== company and customers ===== */
+
+$routes['company.overview'] = function () {
+    need('dashboard.view');
+    $hasCustomers = can('customers.view') || can('customers.manage');
+    $audience = [];
+    $posts = null;
+    $views = null;
+    if (can('metrics.view') || can('socials.manage')) {
+        $channelViews = [];
+        foreach (social_dashboard_data() as $account) {
+            if ($account['followers'] !== null) $audience[$account['label']] = ($audience[$account['label']] ?? 0) + $account['followers'];
+            if ($account['views'] !== null) {
+                $views = ($views ?? 0) + $account['views'];
+                $channelViews[$account['id']] = true;
+            }
+        }
+        $rows = db()->query("SELECT a.id AS account_id, a.platform, p.external_id, v.detail
+            FROM social_published p JOIN social_accounts a ON a.id=p.account_id
+            LEFT JOIN social_post_previews v ON v.account_id=p.account_id AND v.external_id=p.external_id
+            WHERE a.is_active=1 ORDER BY a.platform, p.external_id");
+        $posts = 0;
+        $previous = null;
+        $lastViews = null;
+        $hasChannelTotal = false;
+        while ($row = $rows->fetch()) {
+            $key = $row['platform'] . ':' . $row['external_id'];
+            if ($key !== $previous) {
+                if (!$hasChannelTotal && $lastViews !== null) $views = ($views ?? 0) + $lastViews;
+                $previous = $key;
+                $posts++;
+                $lastViews = null;
+                $hasChannelTotal = false;
+            }
+            $hasChannelTotal = $hasChannelTotal || isset($channelViews[$row['account_id']]);
+            $count = social_count((json_decode($row['detail'] ?? '{}', true) ?: [])['views'] ?? null);
+            if ($count !== null) $lastViews = max($lastViews ?? 0, $count);
+        }
+        if (!$hasChannelTotal && $lastViews !== null) $views = ($views ?? 0) + $lastViews;
+    }
+    $activity = can('activity.view') ? activity_rows(8, 0, []) : [];
+    if ($hasCustomers) {
+        foreach (customer_campaigns() as $campaign) {
+            if ($campaign['from'] > date('Y-m-d')) continue;
+            $activity[] = ['summary'=>$campaign['name'] . ' started','created_at'=>$campaign['from'] . ' 00:00:00','user'=>'Campaign','color'=>'#04e7d4'];
+        }
+        usort($activity, fn($a,$b)=>strcmp($b['created_at'],$a['created_at']));
+    }
+    return [
+        'customers'=>$hasCustomers ? (int)db_val('SELECT COUNT(DISTINCT person_key) FROM customers') : null,
+        'customer_coverage'=>$hasCustomers ? setting('customer_data_through') : null,
+        'posts'=>$posts,'views'=>$views,'audience'=>$audience,'activity'=>array_slice($activity,0,8),
+    ];
+};
+
+$routes['customers.report'] = function () {
+    if (!can('customers.view') && !can('customers.manage')) fail('No access.', 403);
+    $from = str_in('from', 10);
+    $to = str_in('to', 10);
+    if (($from && !valid_date($from)) || ($to && !valid_date($to)) || ($from && $to && $from > $to)) fail('Choose a valid date range.');
+    $report = customer_report($from, $to, str_in('q', 120), max(0,min(100000,(int)in('page',0))));
+    return $report + ['campaigns'=>customer_campaigns(),'today'=>date('Y-m-d'),'imported_at'=>setting('customer_imported_at')];
+};
+
+$routes['customers.import'] = function () {
+    require_write();
+    need('customers.manage');
+    $file = $_FILES['csv'] ?? null;
+    if (!$file || $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) fail('Choose a CSV that is within the server upload limit.');
+    if ($file['size'] > 5 * 1024 * 1024) fail('Choose a CSV smaller than 5 MB.');
+    $through = str_in('through', 10);
+    if ($through !== '' && (!valid_date($through) || $through > date('Y-m-d'))) fail('Enter a valid export date no later than today.');
+    try {
+        $parsed = customer_csv($file['tmp_name']);
+    } catch (InvalidArgumentException $e) {
+        fail($e->getMessage());
+    }
+    $rows = $parsed['rows'];
+    $latest = $rows ? max(array_column($rows,'signup_date')) : null;
+    if ($latest && $through && $through < $latest) fail('The export date is earlier than a signup in the CSV.');
+    $digest = hash('sha256', hash_file('sha256', $file['tmp_name']) . ':' . $through);
+    $summary = [
+        'invalid'=>$parsed['invalid'], 'duplicates'=>$parsed['duplicates'], 'errors'=>$parsed['errors'],
+        'through'=>$through ?: $latest, 'digest'=>$digest, 'valid'=>count($rows),
+    ];
+    if (in('mode') !== 'apply') {
+        return $summary + customer_import_rows($rows, false);
+    }
+    if (!$rows || !hash_equals($digest, str_in('digest', 64))) fail('Preview this CSV before importing it.');
+    $counts = db_tx(function () use ($rows, $through, $latest) {
+        // Serialize concurrent imports, including the first import of a workspace.
+        db_exec("UPDATE settings SET svalue=svalue WHERE skey='schema_version'");
+        $counts = customer_import_rows($rows, true);
+        $coverage = max((string)setting('customer_data_through', ''), $through ?: $latest);
+        set_setting('customer_data_through', $coverage);
+        set_setting('customer_imported_at', now());
+        log_activity('customers.import', 'customers', null, 'Customer CSV imported · ' . $counts['added'] . ' added, ' . $counts['updated'] . ' updated');
+        return $counts;
+    });
+    return $summary + $counts;
+};
+
+$routes['customers.campaign'] = function () {
+    require_write();
+    need('customers.manage');
+    $id = str_in('id', 50);
+    $name = str_in('name', 80);
+    $from = str_in('from', 10);
+    $to = str_in('to', 10);
+    $remove = in('action') === 'delete';
+    if (!$remove && ($name === '' || !valid_date($from) || ($to && (!valid_date($to) || $to < $from)))) fail('Enter a campaign name and valid dates.');
+    return db_tx(function () use ($id,$name,$from,$to,$remove) {
+        db_exec("UPDATE settings SET svalue=svalue WHERE skey='schema_version'");
+        $campaigns = array_column(customer_campaigns(), null, 'id');
+        if ($id !== '' && !isset($campaigns[$id])) fail('Campaign not found.', 404);
+        if ($remove) {
+            if ($id === '') fail('Choose a campaign to remove.');
+            unset($campaigns[$id]);
+        } else {
+            $key = $id ?: bin2hex(random_bytes(8));
+            if ($id === '' && count($campaigns) >= 30) fail('Remove a campaign before adding another.');
+            $campaigns[$key] = ['id'=>$key,'name'=>$name,'from'=>$from,'to'=>$to];
+        }
+        set_setting('customer_campaigns', json_encode(array_values($campaigns), JSON_THROW_ON_ERROR));
+        log_activity('customers.campaign', 'customers', null, $remove ? 'Removed a customer campaign' : 'Saved customer campaign · '.$name);
+        return ['campaigns'=>array_values($campaigns)];
+    });
+};
+
 /* ===== overview ===== */
 
 $routes['overview'] = function () {

@@ -18,14 +18,14 @@ $ws = setting('workspace_name', 'TA Toolkit');
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="csrf" content="<?= h(csrf_token()) ?>">
-<title><?= h($ws) ?> · Social Command</title>
+<title><?= h($ws) ?> · Dashboard</title>
 <link rel="icon" href="assets/brand/ta-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/css/app.css?v=<?= APP_VERSION ?>">
 </head>
 <body>
 <aside id="sidebar">
   <div class="brand"><?= brand_html() ?></div>
-  <div class="eyebrow">Social Command</div>
+  <div class="workspace-tagline">Technical Analysis, Simplified</div>
   <nav class="nav" id="nav" aria-label="Main"></nav>
   <div class="asidefoot">
     <form method="post" action="logout.php" style="margin-top:12px">
@@ -34,23 +34,24 @@ $ws = setting('workspace_name', 'TA Toolkit');
     </form>
   </div>
 </aside>
-<button id="menutoggle" class="menutoggle" aria-label="Open menu">☰</button>
-<main>
-  <header>
-    <div>
-      <div class="eyebrow" id="crumb"><?= h($ws) ?> / Marketing Operations</div>
-      <h1 id="heading">Our brand. In motion.</h1>
-      <div class="muted" id="subtitle">A clear view of our audience and publishing rhythm.</div>
+<button id="menutoggle" class="menutoggle" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
+<main class="app-main">
+  <header class="app-header">
+    <div class="app-commandbar">
+      <div class="eyebrow" id="crumb"><?= h($ws) ?></div>
+      <div class="row app-actions">
+        <input id="globalsearch" class="search" type="search" placeholder="Search posts…" aria-label="Search posts">
+        <span class="pill" id="savestatus" role="status">Synced</span>
+        <button class="primary" id="add">+ Add content</button>
+      </div>
     </div>
-    <div class="row">
-      <input id="globalsearch" class="search" type="search" placeholder="Search posts…  ( / )" aria-label="Search posts">
-      <span class="pill" id="savestatus">Synced</span>
-      <button class="primary" id="add">+ Add content</button>
+    <div class="app-page-title">
+      <h1 id="heading">Company Overview</h1>
+      <div class="muted" id="subtitle"></div>
     </div>
   </header>
   <nav class="settings-nav" id="settings-nav" aria-label="Settings" hidden></nav>
   <section id="view" aria-live="polite"><div class="empty">Loading…</div></section>
-  <div class="footnote">Everything is saved to the shared workspace database. The whole team sees the same calendar.</div>
 </main>
 <div id="dialogs"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -15,6 +15,6 @@ function auth_page(string $title, string $body, string $workspace = 'TA Toolkit'
         . '<meta name="robots" content="noindex,nofollow">'
         . '<title>' . h($title) . ' · ' . h($workspace) . '</title><link rel="icon" href="assets/brand/ta-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/css/app.css?v=' . APP_VERSION . '"></head>'
         . '<body class="authbody"><main class="authwrap"><div class="authcard">'
-        . '<div class="brand">' . brand_html() . '</div><div class="eyebrow">Social Command</div>'
-        . $body . '</div><p class="authfoot">Our content, in one place · Plan. Publish. Check it off.</p></main></body></html>';
+        . '<div class="brand">' . brand_html() . '</div><div class="workspace-tagline">Technical Analysis, Simplified</div>'
+        . $body . '</div></main></body></html>';
 }

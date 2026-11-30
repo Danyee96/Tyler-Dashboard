@@ -21,6 +21,10 @@ const PERMISSIONS = [
         'monthly.manage'   => 'Manage the monthly content list',
         'comments.add'     => 'Comment on posts',
     ],
+    'Customers' => [
+        'customers.view'   => 'View customer analytics and records',
+        'customers.manage' => 'Import customer CSVs and manage campaign dates',
+    ],
     'Audience' => [
         'metrics.view'     => 'View audience counts and growth',
         'metrics.update'   => 'Update audience counts',

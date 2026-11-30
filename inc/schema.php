@@ -6,8 +6,9 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/social.php';
+require_once __DIR__ . '/customers.php';
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 /** Upgrades an existing install in place (run automatically on first request after an update). */
 function migrate(): void
@@ -31,19 +32,24 @@ function migrate(): void
     }
     if ($v < 5) db()->exec(social_feed_schema($d === 'sqlite'));
     db()->exec(social_preview_schema($d === 'sqlite'));
+    foreach (customer_schema($d === 'sqlite') as $sql) db()->exec($sql);
     db_tx(function () use ($v) {
-        $changed = db_exec("UPDATE settings SET svalue=? WHERE skey='schema_version' AND svalue IN ('1','2','3','4','5','6')",
-            [(string)SCHEMA_VERSION]);
+        $changed = db_exec("UPDATE settings SET svalue=? WHERE skey='schema_version' AND svalue=?",
+            [(string)SCHEMA_VERSION, (string)$v]);
         if (!$changed && setting('schema_version') === null) {
             set_setting('schema_version', (string)SCHEMA_VERSION);
             $changed = 1;
         }
         if (!$changed) return;
+        foreach (['customers.view', 'customers.manage'] as $permission) {
+            db_exec("INSERT INTO role_permissions (role_id, permission) SELECT id, ? FROM roles WHERE slug='admin'", [$permission]);
+        }
         if ($v < 4) {
             db_exec("UPDATE social_accounts SET sync_status='pending', last_attempt=NULL, next_sync=NULL, last_error=NULL
                 WHERE platform='x' AND last_synced IS NULL AND run_id IS NULL
                 AND sync_status IN ('pending','error') AND (locked_until IS NULL OR locked_until<?)", [now()]);
         }
+        if ($v >= 7) return;
         // Analytics-only snapshots must not delay the first published-feed import.
         db_exec("UPDATE social_accounts SET sync_status='pending', last_attempt=NULL, next_sync=NULL
             WHERE platform IN (" . db_in(SOCIAL_FEED_PLATFORMS) . ") AND is_active=1 AND run_id IS NULL
@@ -62,6 +68,7 @@ function schema_sql(string $driver): array
     $text = $driver === 'sqlite' ? 'TEXT' : 'MEDIUMTEXT';
 
     return [
+        ...customer_schema($driver === 'sqlite'),
         "CREATE TABLE roles (
             id $id,
             slug VARCHAR(50) NOT NULL UNIQUE,

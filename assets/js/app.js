@@ -1,7 +1,7 @@
 /* =====================================================================
    TA Toolkit · Social Command — front-end app (vanilla JS, no build step)
    Sections:  1 core · 2 dialogs/toasts · 3 navigation · 4 overview
-              5 calendar + monthly list · 6 post dialog · 7 my work
+              5 calendar + monthly list · 6 post dialog
               8 reports · 9 audience · 10 team · 11 roles · 12 platforms
               13 activity · 14 backup · 15 profile · 16 search + boot
    ===================================================================== */
@@ -17,7 +17,7 @@ let today = localDate(new Date());
 
 const S = {
   me: null, platforms: [], team: [], statuses: {}, undo: null, workspace: {},
-  page: 'overview', current: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  page: 'company', current: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   expanded: null, filter: 'All', assigneeFilter: 'all', statusFilter: 'all',
   posts: [], monthly: [], daysOff: {}, groupOrder: [], templates: null, metrics: null, busy: 0,
 };
@@ -57,11 +57,20 @@ const ago = ts => {
   return pretty(ts.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
-function setStatus(t) { const el = $('#savestatus'); if (el) el.textContent = t; }
+function setStatus(t) {
+  const el = $('#savestatus');
+  if (!el) return;
+  el.textContent = t;
+  el.dataset.state = t.toLowerCase().replace('…','');
+}
 
 async function call(route, body, params) {
   const qs = params ? '&' + new URLSearchParams(params).toString() : '';
-  const opt = body !== undefined ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(body) } : {};
+  const opt = body !== undefined ? {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': CSRF, ...(body instanceof FormData ? {} : {'Content-Type':'application/json'}) },
+    body: body instanceof FormData ? body : JSON.stringify(body),
+  } : {};
   S.busy++; if (body !== undefined) setStatus('Saving…');
   try {
     const res = await fetch('api.php?r=' + route + qs, { credentials: 'same-origin', ...opt });
@@ -116,13 +125,14 @@ function toast(msg, { error = false, action, actionLabel } = {}) {
 
 /* ---------- 3. navigation ---------- */
 const PAGES = {
-  overview: { label: 'Overview', ic: '◈', perm: 'dashboard.view', title: 'Our brand. In motion.', sub: 'A clear view of our audience and publishing rhythm.' },
-  tracking: { label: 'Content tracking', ic: '▦', perm: 'content.view', title: 'Our content. Our calendar.', sub: 'Every platform, every post, one checklist.' },
-  mine: { label: 'My work', ic: '✓', perm: 'content.view', title: 'My work.', sub: 'Everything assigned to you — overdue first.' },
-  reports: { label: 'Reports', ic: '◔', perm: 'reports.view', title: 'How we\'re doing.', sub: 'Completion, consistency and team performance by month.' },
+  company: { label: 'Company Overview', ic: '◈', perm: 'dashboard.view', title: 'Company Overview', sub: '' },
+  customers: { label: 'Customers', ic: '◎', perm: ['customers.view','customers.manage'], title: 'Customers', sub: 'Track signups, campaigns, and customer records.' },
   socials: { label: 'Overview', ic: '◎', perm: ['metrics.view', 'socials.manage'], title: 'Social Overview', sub: 'Today’s published posts and connected profile analytics.' },
+  tracking: { label: 'Content Tracking', ic: '▦', perm: 'content.view', title: 'Content calendar', sub: 'Plan and track posts across your social channels.' },
   'social-feed': { label: 'Published Feed', ic: '▦', perm: ['metrics.view', 'socials.manage'], title: 'Published Feed', sub: 'Browse imported posts by publication date.' },
   audience: { label: 'Audience', ic: '↗', perm: 'metrics.view', title: 'Our audience.', sub: 'Manual follower snapshots and growth over time.' },
+  reports: { label: 'Reports', ic: '◔', perm: 'reports.view', title: 'Publishing reports', sub: 'Completion, consistency and team performance by month.' },
+  overview: { label: 'Publishing overview', perm: 'dashboard.view', title: 'Publishing overview', sub: 'Publishing performance and planning.' },
   sec: { section: 'Workspace' },
   team: { label: 'Team', ic: '☺', perm: 'users.view', title: 'Our team.', sub: 'Who has access, and what they can do.' },
   roles: { label: 'Roles & permissions', ic: '⚿', perm: 'roles.manage', title: 'Roles & permissions.', sub: 'Decide exactly what each role can see and change.' },
@@ -133,48 +143,71 @@ const PAGES = {
 };
 const allowed = k => { const p = PAGES[k]?.perm; return p === null || (Array.isArray(p) ? p.some(can) : can(p)); };
 const settingsPages = ['team', 'roles', 'platforms', 'data', 'profile'];
+const socialPages = ['socials', 'tracking', 'social-feed', 'audience', 'reports'];
+let socialNavOpen = false;
 
 function renderNav() {
   let html = '';
+  const navLink = (key, child = false) => {
+    const page = PAGES[key];
+    const active = S.page === key || (key === 'socials' && S.page === 'overview');
+    return `<button data-page="${key}" class="${child ? 'social-nav-child' : ''} ${active ? 'active' : ''}" ${active ? 'aria-current="page"' : ''}><span class="ic">${page.ic}</span>${page.label}</button>`;
+  };
   for (const [k, v] of Object.entries(PAGES)) {
     if (v.section) { html += `<div class="navsec">${v.section}</div>`; continue; }
     if (k === settingsPages[0]) {
       const active = settingsPages.includes(S.page);
       html += `<button data-page="settings" ${active ? 'class="active" aria-current="page"' : ''}><span class="ic">⚙</span>Settings</button>`;
     }
-    if (settingsPages.includes(k) || !allowed(k)) continue;
-    if (k === 'socials') html += '<div class="navsec social-nav-heading">Socials</div>';
-    html += `<button data-page="${k}" class="${['socials','social-feed'].includes(k) ? 'social-nav-child' : ''} ${S.page === k ? 'active' : ''}" ${S.page === k ? 'aria-current="page"' : ''}><span class="ic">${v.ic}</span>${v.label}${k === 'mine' && S.myOverdue ? `<span class="count">${S.myOverdue}</span>` : ''}</button>`;
+    if (k === socialPages[0]) {
+      const links = socialPages.filter(allowed).map(key => navLink(key, true)).join('');
+      if (links) {
+        html += `<button type="button" id="social-nav-toggle" aria-expanded="${socialNavOpen}" aria-controls="social-nav-links">
+          <span class="ic" aria-hidden="true">◎</span>Socials<span class="social-nav-chevron" aria-hidden="true">⌄</span></button>
+          <div id="social-nav-links" ${socialNavOpen ? '' : 'hidden'}>${links}</div>`;
+      }
+    }
+    if (k === 'overview' || settingsPages.includes(k) || socialPages.includes(k) || !allowed(k)) continue;
+    html += navLink(k);
   }
   $('#nav').innerHTML = html;
   $$('#nav [data-page]').forEach(b => b.onclick = () => go(b.dataset.page));
+  const toggle = $('#social-nav-toggle');
+  if (toggle) toggle.onclick = () => {
+    socialNavOpen = !socialNavOpen;
+    toggle.setAttribute('aria-expanded', String(socialNavOpen));
+    $('#social-nav-links').hidden = !socialNavOpen;
+  };
   $('#add').classList.toggle('hidden', !can('content.create'));
 }
 
 function go(page, push = true) {
   const feedDay = /^social-feed\/(\d{4}-\d{2}-\d{2})$/.exec(page);
   if (feedDay) page = 'social-feed';
+  if (page === 'mine') page = 'tracking';
   if (page === 'settings') page = settingsPages.find(allowed);
-  if (!PAGES[page] || PAGES[page].section || !allowed(page)) page = allowed('overview') ? 'overview' : 'tracking';
+  if (!PAGES[page] || PAGES[page].section || !allowed(page)) page = ['company','socials','tracking','customers','profile'].find(allowed);
   if (page === 'social-feed') {
     const date = feedDay?.[1];
     socialCalendar.day = date && localDate(new Date(date + 'T12:00:00')) === date ? date : '';
     if (socialCalendar.day) socialCalendar.month = socialCalendar.day.slice(0, 7);
   }
   S.page = page;
+  if (socialPages.includes(page) || page === 'overview') socialNavOpen = true;
   const route = page === 'social-feed' && socialCalendar.day ? page + '/' + socialCalendar.day : page;
   if (push && location.hash !== '#/' + route) history.pushState(null, '', '#/' + route);
   $('#sidebar').classList.remove('open');
+  $('#menutoggle').setAttribute('aria-expanded', 'false');
   return render();
 }
-window.addEventListener('popstate', () => go(location.hash.replace('#/', '') || 'overview', false));
+window.addEventListener('popstate', () => go(location.hash.replace('#/', '') || 'company', false));
 
 async function render() {
   const v = PAGES[S.page];
   const inSettings = settingsPages.includes(S.page);
   $('#heading').textContent = inSettings ? 'Settings' : v.title;
   $('#subtitle').textContent = v.sub;
-  document.title = `${v.label} · ${S.workspace.name} · Social Command`;
+  document.title = `${v.label} · ${S.workspace.name}`;
   renderNav();
   const settingsNav = $('#settings-nav');
   settingsNav.hidden = !inSettings;
@@ -183,7 +216,7 @@ async function render() {
   ).join('') : '';
   $$('[data-settings-page]', settingsNav).forEach(button => button.onclick = () => go(button.dataset.settingsPage));
   try {
-    await ({ overview: renderOverview, tracking: renderTracking, mine: renderMine, reports: renderReports, socials: renderSocials, 'social-feed': renderPublishedCalendar, audience: renderAudience, team: renderTeam,
+    await ({ company: renderCompany, customers: renderCustomers, overview: renderOverview, tracking: renderTracking, reports: renderReports, socials: renderSocials, 'social-feed': renderPublishedCalendar, audience: renderAudience, team: renderTeam,
       roles: renderRoles, platforms: renderPlatforms, activity: renderActivity, data: renderData, profile: renderProfile })[S.page]();
   } catch (e) {
     $('#view').innerHTML = `<div class="notice warn">Couldn't load this page: ${esc(e.message)} <button onclick="render()">Retry</button></div>`;
@@ -214,10 +247,334 @@ function bindTasks(root, after = refresh) {
 }
 
 /* ---------- 4. overview ---------- */
+/* ---------- company and customers ---------- */
+const customerView = { period:'all', from:'', to:'', q:'', page:0 };
+const customerDateLabel = day => day ? pretty(day, {month:'short', day:'numeric', year:'numeric'}) : '—';
+const isCustomerDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && localDate(new Date(value + 'T12:00:00')) === value;
+
+function customerDateField(name, label, value) {
+  return `<div class="customer-date-field">
+    <label for="customer-date-${name}">${label}</label>
+    <div class="customer-date-input">
+      <input type="text" name="${name}" id="customer-date-${name}" placeholder="YYYY-MM-DD" maxlength="10" value="${esc(value)}" autocomplete="off">
+      <button type="button" class="customer-date-trigger" data-date-field="${name}" aria-label="Choose ${label.toLowerCase()} date" aria-haspopup="dialog"><span aria-hidden="true">▦</span></button>
+    </div>
+  </div>`;
+}
+
+function openCustomerDatePicker(input, trigger, today) {
+  const selected = isCustomerDate(input.value) ? input.value : '';
+  const view = new Date((selected || today) + 'T12:00:00');
+  view.setDate(1);
+  const dialog = openDialog(`<div class="row between customer-picker-header">
+    <h2 id="customer-picker-month" aria-live="polite"></h2>
+    <div class="calendar-stepper"><button type="button" data-month-offset="-1" aria-label="Previous month">←</button>
+      <button type="button" data-month-offset="1" aria-label="Next month">→</button></div>
+  </div>
+  <div class="customer-picker-grid" id="customer-picker-grid"></div>
+  <div class="row between customer-picker-footer"><button type="button" data-picker-value="">Clear</button>
+    <button type="button" data-picker-value="${esc(today)}">Today</button></div>`, {cls:'customer-date-picker'});
+  dialog.setAttribute('aria-label', trigger.getAttribute('aria-label'));
+  const grid = $('#customer-picker-grid', dialog);
+  const renderMonth = focusDate => {
+    $('#customer-picker-month', dialog).textContent = view.toLocaleDateString('en-US', {month:'long', year:'numeric'});
+    const offset = (view.getDay() + 6) % 7;
+    const first = new Date(view);
+    first.setDate(1 - offset);
+    const shownMonth = localDate(view).slice(0, 7);
+    const preferred = [selected, today].find(date => date.startsWith(shownMonth));
+    const tabDate = focusDate || preferred || localDate(view);
+    const days = Array.from({length:42}, (_, i) => {
+      const day = new Date(first);
+      day.setDate(first.getDate() + i);
+      const key = localDate(day);
+      return `<button type="button" data-picker-value="${key}" class="${day.getMonth() === view.getMonth() ? '' : 'outside'}"
+        tabindex="${key === tabDate ? 0 : -1}" aria-label="${esc(pretty(key,{dateStyle:'full'}))}" aria-pressed="${key === selected}" ${key === today ? 'aria-current="date"' : ''}>${day.getDate()}</button>`;
+    });
+    grid.innerHTML = [...DOW.slice(1), DOW[0]].map(day => `<span class="customer-picker-weekday" aria-hidden="true">${day.slice(0,2)}</span>`).join('') + days.join('');
+    if (focusDate) $(`[data-picker-value="${focusDate}"]`,grid)?.focus();
+  };
+  const setPosition = () => {
+    const field = trigger.closest('.customer-date-input').getBoundingClientRect();
+    const left = Math.max(12, Math.min(field.left, innerWidth - dialog.offsetWidth - 12));
+    const top = field.bottom + 8 + dialog.offsetHeight <= innerHeight - 12 ? field.bottom + 8 :
+      Math.max(12, field.top - dialog.offsetHeight - 8);
+    dialog.style.left = left + 'px';
+    dialog.style.top = top + 'px';
+  };
+  renderMonth(selected || today);
+  setPosition();
+  window.addEventListener('resize', setPosition);
+  dialog.addEventListener('close', () => {
+    window.removeEventListener('resize', setPosition);
+    trigger.focus();
+  }, {once:true});
+  dialog.addEventListener('click', e => {
+    const choice = e.target.closest('[data-picker-value]');
+    if (choice) {
+      input.value = choice.dataset.pickerValue;
+      dialog.close();
+    }
+    const direction = e.target.closest('[data-month-offset]');
+    if (direction) {
+      view.setMonth(view.getMonth() + Number(direction.dataset.monthOffset));
+      renderMonth();
+    }
+  });
+  grid.addEventListener('keydown', e => {
+    const offset = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-7, ArrowDown:7}[e.key];
+    const current = e.target.dataset.pickerValue;
+    if (!offset || !current) return;
+    e.preventDefault();
+    const next = new Date(current + 'T12:00:00');
+    next.setDate(next.getDate() + offset);
+    view.setFullYear(next.getFullYear(), next.getMonth(), 1);
+    renderMonth(localDate(next));
+  });
+}
+
+async function renderCompany() {
+  const d = await get('company.overview');
+  if (S.page !== 'company') return;
+  const audience = Object.entries(d.audience);
+  const totalAudience = audience.length ? audience.reduce((total, [,count]) => total + count, 0) : null;
+  const tiles = [
+    ...(d.customers === null ? [] : [['Total customers', d.customers, d.customer_coverage ? 'Export through ' + customerDateLabel(d.customer_coverage) : 'Import a customer CSV to get started', 'customers']]),
+    ...(can('metrics.view') || can('socials.manage') ? [
+      ['Content published', d.posts, 'Imported posts from connected profiles', 'social-feed'],
+      ['Total views', d.views, 'Reported channel and post views', 'social-feed'],
+      ['Followers and subscribers', totalAudience, `${audience.length} platform${audience.length === 1 ? '' : 's'} reporting`, 'socials']
+    ] : []),
+  ];
+  $('#view').innerHTML = `
+  ${tiles.length ? `<div class="statgrid company-kpis">${tiles.map(([label,value,note,page]) => `<button class="card company-kpi" data-company-page="${page}">
+      <span class="row between"><span class="muted">${label}</span><span aria-hidden="true">↗</span></span>
+      <strong class="big">${metricNumber(value)}</strong><span class="statline">${esc(note)}</span></button>`).join('')}</div>` : ''}
+  <div class="section three company-panels">
+    <section class="card"><div class="row between"><h2>Activity feed</h2>${can('activity.view') ? '<button data-company-page="activity">View activity log →</button>' : ''}</div>
+      <div class="list section">${d.activity.length ? d.activity.map(activityLine).join('') : '<p class="muted">No activity to show.</p>'}</div>
+    </section>
+    ${can('metrics.view') || can('socials.manage') ? `<section class="card"><h2>Social audience</h2>
+      <div class="list section">${audience.length ? audience.map(([label,count]) => `<div class="li"><span class="grow">${esc(label)}</span><strong>${metricNumber(count)}</strong></div>`).join('') : '<p class="muted">Connect social profiles to see audience totals.</p>'}</div>
+      ${audience.length ? '<p class="muted small">People may follow more than one platform.</p>' : ''}
+    </section>` : ''}
+  </div>`;
+  $$('[data-company-page]').forEach(b => b.onclick = () => go(b.dataset.companyPage));
+}
+
+function customerSeries(report) {
+  const points = Object.fromEntries(report.daily.map(row => [row.day, row.count]));
+  if (!report.from || !report.to || report.from > report.to) return [];
+  const first = new Date(report.from + 'T00:00:00Z'), last = new Date(report.to + 'T00:00:00Z');
+  const days = Math.round((last - first) / 86400000) + 1;
+  const labels = days > 366 ? Object.keys(points) : Array.from({length:days}, (_, i) =>
+    new Date(+first + i * 86400000).toISOString().slice(0,10));
+  let total = 0;
+  return labels.map(day => ({day, count:points[day] || 0, total:total += points[day] || 0}));
+}
+
+function customerChart(series, cumulative) {
+  const title = cumulative ? 'Cumulative customers' : 'New customers per day';
+  if (!series.length) return `<section class="card"><h2>${title}</h2><div class="empty">No customers in this period.</div></section>`;
+  const values = series.map(p => cumulative ? p.total : p.count);
+  const width = 480, height = 158, left = 40, right = 464, top = 12, baseline = 131;
+  const peak = Math.max(1, ...values);
+  const x = i => left + (i + 0.5) * (right-left)/series.length;
+  const y = v => baseline - v/peak * (baseline-top);
+  const coords = values.map((v,i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`);
+  const step = Math.max(1, Math.ceil(series.length/6));
+  const grid = [0,.25,.5,.75,1].map(fraction => `<line x1="${left}" x2="${right}" y1="${y(peak*fraction)}" y2="${y(peak*fraction)}"/>
+    <text x="${left-6}" y="${y(peak*fraction)+4}" text-anchor="end">${Math.round(peak*fraction).toLocaleString()}</text>`).join('');
+  const bars = values.map((v,i) => {
+    const bar = (right-left)/series.length*.68;
+    return `<rect x="${x(i)-bar/2}" y="${y(v)}" width="${bar}" height="${baseline-y(v)}" rx="1" class="customer-chart-bar"/>`;
+  }).join('');
+  const marks = series.map((p,i) => i % step === 0 ? `<text x="${x(i)}" y="149" text-anchor="middle">${pretty(p.day)}</text>` : '').join('');
+  return `<section class="card customer-chart-card"><h2>${title}</h2>
+    <svg class="customer-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}">
+      ${grid}${marks}
+      ${cumulative ? `<polygon points="${x(0)},${baseline} ${coords.join(' ')} ${x(values.length-1)},${baseline}" class="customer-chart-area"/>
+        <polyline points="${coords.join(' ')}" class="customer-chart-line"/>
+        <circle cx="${x(0)}" cy="${y(values[0])}" r="3" class="customer-chart-point"/>` : bars}
+      <line class="customer-chart-cursor" x1="0" x2="0" y1="${top}" y2="${baseline}"/>
+    </svg>
+    <input class="customer-chart-selector" aria-label="Explore ${title.toLowerCase()} by day" type="range" min="0" max="${series.length-1}" value="${series.length-1}">
+    <p class="muted small customer-chart-caption"></p>
+  </section>`;
+}
+
+function bindCustomerCharts(series, partialDay) {
+  $$('.customer-chart-card').forEach(card => {
+    const graph = $('.customer-chart', card), input = $('.customer-chart-selector', card);
+    const cursor = $('.customer-chart-cursor', graph), point = $('.customer-chart-point', graph);
+    const select = index => {
+      input.value = index;
+      const day = series[index];
+      const x = 40 + (index+.5)*424/series.length;
+      cursor.setAttribute('x1', x);
+      cursor.setAttribute('x2', x);
+      if (point) {
+        point.setAttribute('cx', x);
+        point.setAttribute('cy', 131 - day.total/Math.max(1, series.at(-1).total)*119);
+      }
+      const description = `${customerDateLabel(day.day)}${day.day === partialDay ? ' (partial)' : ''} · ${metricNumber(day.count)} new · ${metricNumber(day.total)} in period to date`;
+      input.setAttribute('aria-valuetext', description);
+      $('.customer-chart-caption', card).textContent = description;
+    };
+    input.oninput = () => select(Number(input.value));
+    graph.onpointermove = event => {
+      const rect = graph.getBoundingClientRect();
+      const x = ((event.clientX-rect.left)/rect.width*480-40)/424;
+      select(Math.min(series.length-1, Math.max(0, Math.floor(x*series.length))));
+    };
+    graph.onclick = graph.onpointermove;
+    select(series.length-1);
+  });
+}
+
+async function renderCustomers() {
+  const {from,to,q,page,period} = customerView;
+  const report = await get('customers.report', {from,to,q,page});
+  if (S.page !== 'customers' || from !== customerView.from || to !== customerView.to || q !== customerView.q || page !== customerView.page || period !== customerView.period) return;
+  const series = customerSeries(report);
+  const periods = [{id:'all',name:'All time'}, ...report.campaigns, {id:'specific',name:'Specific date'}];
+  const buttons = periods.map(item => `<button type="button" data-customer-period="${esc(item.id)}" aria-pressed="${item.id === period}">${esc(item.name)}</button>`).join('');
+  const rowHtml = report.records.map(row => `<tr>${[
+    row.status, row.billing_interval, row.product, row.email,
+    row.signup_date, row.renewal_date, row.cancellation_date
+  ].map(value => `<td>${esc(value || '—')}</td>`).join('')}</tr>`).join('');
+  $('#view').innerHTML = `
+    <div class="row between customer-toolbar"><div class="row published-filters customer-periods" role="group" aria-label="Customer report period">${buttons}</div>
+      ${can('customers.manage') ? '<div class="row"><button id="customer-campaigns">Manage campaigns</button><button class="primary" id="customer-import">Import CSV</button></div>' : ''}</div>
+    ${period === 'specific' ? `<form id="customer-dates" class="row customer-dates">
+      ${customerDateField('from', 'From', from)}
+      ${customerDateField('to', 'Through', to)}<button>Apply dates</button>
+    </form>` : ''}
+    ${report.from && report.to ? `<p class="muted small">${customerDateLabel(report.from)} – ${customerDateLabel(report.to)}${report.partial_day ? ' · ' + customerDateLabel(report.partial_day) + ' may be partial' : ''}</p>` : ''}
+    <div class="statgrid company-kpis">
+      <div class="card"><div class="muted">Customers</div><div class="big accent">${metricNumber(report.total)}</div><div class="statline">First signups in this period</div></div>
+      <div class="card"><div class="muted">Average per complete day</div><div class="big">${metricNumber(report.average)}</div><div class="statline">${report.complete_days} complete days</div></div>
+      <div class="card"><div class="muted">Best day in period</div><div class="big">${metricNumber(report.best?.count)}</div><div class="statline">${report.best ? customerDateLabel(report.best.day) : 'No signups'}</div></div>
+    </div>
+    <div class="section two customer-charts">${customerChart(series,true)}${customerChart(series,false)}</div>
+    <section class="section card customer-records">
+      <h2>Customer records</h2>
+      <p class="muted small">${report.coverage ? 'Export through ' + customerDateLabel(report.coverage) : 'Customer records will appear after an import.'}${report.imported_at ? ' · Last imported ' + ago(report.imported_at) : ''}</p>
+      <form id="customer-search" class="row"><input type="search" name="q" aria-label="Search customer records" placeholder="Search customer records" value="${esc(q)}"><button>Search</button></form>
+      <div class="tablewrap"><table class="grid"><thead><tr>${['Status','Interval','Product','Email','Created','Renewal date','Cancellation date'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${rowHtml || '<tr><td colspan="7" class="muted">No matching records.</td></tr>'}</tbody></table></div>
+      ${page || report.more ? `<div class="row between customer-pagination"><button id="customer-prev" ${page ? '' : 'disabled'}>Previous</button><span class="muted small">Page ${page+1}</span><button id="customer-next" ${report.more ? '' : 'disabled'}>Next</button></div>` : ''}
+    </section>`;
+  bindCustomerCharts(series, report.partial_day);
+  $$('[data-customer-period]').forEach(button => button.onclick = async () => {
+    const id = button.dataset.customerPeriod;
+    const campaign = report.campaigns.find(c => c.id === id);
+    Object.assign(customerView, {period:id, from:campaign?.from || '', to:campaign?.to || '', page:0});
+    await refresh();
+    if (id === 'specific') $('#customer-dates input')?.focus();
+    else $(`[data-customer-period="${id}"]`)?.focus();
+  });
+  const dates = $('#customer-dates');
+  if (dates) $$('[data-date-field]', dates).forEach(trigger => trigger.onclick = () =>
+    openCustomerDatePicker(dates.elements[trigger.dataset.dateField], trigger, report.today));
+  if (dates) dates.onsubmit = e => {
+    e.preventDefault();
+    const from = dates.elements.from.value.trim(), to = dates.elements.to.value.trim();
+    if ((from && !isCustomerDate(from)) || (to && !isCustomerDate(to))) return toast('Enter dates as YYYY-MM-DD.', {error:true});
+    if (from && to && from > to) return toast('The end date must come after the start date.', {error:true});
+    Object.assign(customerView,{from,to,page:0});
+    refresh();
+  };
+  $('#customer-search').onsubmit = e => {
+    e.preventDefault();
+    Object.assign(customerView,{q:e.currentTarget.elements.q.value.trim(),page:0});
+    refresh();
+  };
+  if ($('#customer-prev')) $('#customer-prev').onclick = () => { customerView.page--; refresh(); };
+  if ($('#customer-next')) $('#customer-next').onclick = () => { customerView.page++; refresh(); };
+  if ($('#customer-import')) $('#customer-import').onclick = () => openCustomerImport(report.today);
+  if ($('#customer-campaigns')) $('#customer-campaigns').onclick = () => openCustomerCampaigns(report.campaigns);
+}
+
+function openCustomerImport(today) {
+  const dialog = openDialog(`<form><div class="dlghead"><h2>Import customer CSV</h2><button type="button" class="iconbtn" data-close aria-label="Close">✕</button></div>
+    <p class="muted">Choose your Flux customer export. We’ll preview additions, updates, and any rows that need attention.</p>
+    <label for="customer-csv">CSV file</label><input id="customer-csv" name="csv" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required>
+    <label for="customer-through">Export through (optional)</label><input id="customer-through" type="date" name="through" max="${esc(today)}">
+    <p class="muted small">Leave blank to use the latest signup date in the file.</p>
+    <a id="customer-template" class="published-source" href="data:text/csv;charset=utf-8,Status%2CInterval%2CProduct%2CEmail%2CCreated%2CRenewal%20Date%2CCancellation%20Date%0A" download="customer-import-template.csv">Download CSV template ↓</a>
+    <div id="customer-import-result" aria-live="polite"></div>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Preview import</button></div></form>`);
+  const form = $('form', dialog), submit = $('button[type=submit]', dialog), result = $('#customer-import-result', dialog);
+  let preview = null;
+  form.onchange = () => { preview = null; result.innerHTML = ''; submit.textContent = 'Preview import'; };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const body = new FormData(form);
+    if (preview) { body.set('mode','apply'); body.set('digest',preview.digest); }
+    $$('input, button', form).forEach(control => control.disabled = true);
+    try {
+      const d = await post('customers.import', body);
+      if (preview) {
+        dialog.close();
+        toast(`${d.added} added · ${d.updated} updated · ${d.unchanged} unchanged`);
+        Object.assign(customerView,{period:'all',from:'',to:'',page:0,q:''});
+        refresh();
+        return;
+      }
+      preview = d.valid ? d : null;
+      result.innerHTML = `<div class="notice" role="status"><strong>${d.added} to add · ${d.updated} to update · ${d.unchanged} unchanged</strong>
+        <p>${d.duplicates} duplicate rows in the file · ${d.invalid} invalid rows will be skipped</p>
+        ${d.errors.length ? `<ul>${d.errors.map(error=>`<li>Row ${error.row}: ${esc(error.message)}</li>`).join('')}</ul>` : ''}
+        ${d.valid ? '' : '<p>No valid rows were found. Correct the CSV and select it again.</p>'}</div>`;
+      submit.textContent = preview ? 'Import valid rows' : 'Preview import';
+    } catch (e) {
+      result.textContent = e.message;
+    } finally {
+      $$('input, button', form).forEach(control => control.disabled = false);
+    }
+  };
+}
+
+function openCustomerCampaigns(campaigns) {
+  const dialog = openDialog(`<div class="dlghead"><h2>Customer campaigns</h2><button type="button" class="iconbtn" data-close aria-label="Close">✕</button></div>
+    <div class="list section">${campaigns.map(c => `<div class="li"><span class="grow"><b>${esc(c.name)}</b><br><span class="muted">${customerDateLabel(c.from)}${c.to ? ' – ' + customerDateLabel(c.to) : ' onward'}</span></span>
+      <button data-edit-campaign="${esc(c.id)}">Edit</button><button class="danger" data-remove-campaign="${esc(c.id)}">Remove</button></div>`).join('')}</div>
+    <form id="campaign-form">
+      <input type="hidden" name="id"><label>Campaign name<input name="name" maxlength="80" required></label>
+      <div class="formgrid"><label>Start date<input type="date" name="from" required></label><label>End date (optional)<input type="date" name="to"></label></div>
+      <div class="actions"><button type="button" data-close>Close</button><button class="primary">Save campaign</button></div>
+    </form>`);
+  const form = $('#campaign-form', dialog);
+  $$('[data-edit-campaign]',dialog).forEach(button => button.onclick = () => {
+    const c = campaigns.find(item=>item.id===button.dataset.editCampaign);
+    for (const key of ['id','name','from','to']) form.elements[key].value = c[key];
+    form.elements.name.focus();
+  });
+  const save = async body => {
+    const response = await act('customers.campaign', body, body.action === 'delete' ? 'Campaign removed' : 'Campaign saved');
+    if (!response) return;
+    const selected = response.campaigns.find(c => c.id === customerView.period);
+    if (body.id && customerView.period === body.id) Object.assign(customerView,{period:selected?.id || 'all',from:selected?.from || '',to:selected?.to || '',page:0});
+    dialog.close();
+    refresh();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const submit = $('button[type=submit], button.primary', form);
+    submit.disabled = true;
+    try { await save(Object.fromEntries(new FormData(form))); }
+    finally { submit.disabled = false; }
+  };
+  $$('[data-remove-campaign]',dialog).forEach(button => button.onclick = async () => {
+    const id = button.dataset.removeCampaign;
+    if (await confirmBox('Remove campaign?', 'Customer records will remain available.', 'Remove')) await save({id,action:'delete'});
+  });
+}
+
 async function renderOverview() {
   const d = await get('overview', { month: monthKey(), today });
   const ts = d.month, tod = d.today, m = d.metrics;
-  S.myOverdue = d.mine.filter(t => t.date < today).length; renderNav();
   const known = m ? Object.values(m.current).filter(n => n !== null && n !== '') : [];
   const plats = S.platforms.filter(p => p.active || ts.some(t => t.platform_id === p.id));
   $('#view').innerHTML = `
@@ -249,12 +606,8 @@ async function renderOverview() {
   </div>
   <div class="section card"><div class="row between"><h2>Today · ${pretty(today)}</h2>${can('content.view') ? '<button id="todaybutton">Open today →</button>' : ''}</div>
     <div class="checklist" id="todaylist">${tod.length ? tod.map(t => taskHTML(t)).join('') : '<div class="empty">No posts scheduled today. Add a post or generate our monthly checklist.</div>'}</div></div>
-  <div class="section two">
-    <div class="card"><div class="row between"><h2>My assignments</h2><button id="gomine">My work →</button></div>
-      <div class="checklist" id="minelist">${d.mine.length ? d.mine.map(t => taskHTML(t, { showDate: true })).join('') : '<div class="empty">Nothing assigned to you in the next 7 days.</div>'}</div></div>
-    <div class="card"><div class="row between"><h2>Past due</h2><span class="pill">${d.pastdue_count} open</span></div>
-      <div class="checklist" id="duelist">${d.pastdue.length ? d.pastdue.map(t => taskHTML(t, { showDate: true })).join('') : '<div class="empty">Nothing past due. Nice work.</div>'}</div></div>
-  </div>
+  <div class="section card"><div class="row between"><h2>Past due</h2><span class="pill">${d.pastdue_count} open</span></div>
+    <div class="checklist" id="duelist">${d.pastdue.length ? d.pastdue.map(t => taskHTML(t, { showDate: true })).join('') : '<div class="empty">Nothing past due. Nice work.</div>'}</div></div>
   ${d.activity.length ? `<div class="section card"><div class="row between"><h2>Recent activity</h2><button id="goact">Full log →</button></div><div class="list" style="margin-top:10px">${d.activity.map(activityLine).join('')}</div></div>` : ''}
   `;
   $('#pm').onclick = () => { S.current.setMonth(S.current.getMonth() - 1); render(); };
@@ -265,7 +618,6 @@ async function renderOverview() {
   $('#go-published') && ($('#go-published').onclick = () => go('social-feed'));
   $('#build') && ($('#build').onclick = () => { go('tracking'); openPlan(); });
   $('#todaybutton') && ($('#todaybutton').onclick = () => { S.current = new Date(today + 'T12:00:00'); S.current.setDate(1); S.expanded = today; go('tracking'); });
-  $('#gomine').onclick = () => go('mine');
   $$('[data-weekday]').forEach(b => b.onclick = () => { S.current = new Date(b.dataset.weekday + 'T12:00:00'); S.current.setDate(1); S.expanded = b.dataset.weekday; go('tracking'); });
   $('#goact') && ($('#goact').onclick = () => go('activity'));
   bindTasks($('#view'));
@@ -333,14 +685,15 @@ async function renderTracking() {
   const ts = filtered(S.posts);
   const filtersOn = S.filter !== 'All' || S.assigneeFilter !== 'all' || S.statusFilter !== 'all';
   $('#view').innerHTML = `
-  <div class="row between"><div class="row"><button id="prev" aria-label="Previous month">←</button><span class="monthlabel">${period()}</span><button id="next" aria-label="Next month">→</button><button id="now">Today</button></div>
+  <section class="card calendar-controls" aria-label="Calendar controls">
+  <div class="row between calendar-controls-top"><div class="row calendar-period"><h2 class="monthlabel">${period()}</h2><div class="calendar-stepper"><button id="prev" aria-label="Previous month">←</button><button id="next" aria-label="Next month">→</button></div><button id="now">Today</button></div>
     <div class="row">${can('backup.export') ? '<button id="csv">Export CSV ↓</button>' : ''}${can('content.generate') ? '<button id="generate">＋ Generate daily slots</button>' : ''}</div></div>
-  <div class="toolbar"><div class="row"><button id="collapseall">Close day</button><span class="muted">Click a day to see its posts.${can('content.edit') || can('content.edit_own') ? ' Drag a post onto another day to move it.' : ''}</span></div>
-    <div class="row filters"><span class="muted">${count(ts)} / ${ts.length} complete · ${pct(ts)}%</span>
+  <div class="toolbar"><div class="row"><span class="calendar-completion">${count(ts)} of ${ts.length} published <span class="muted">· ${pct(ts)}%</span></span>${S.expanded ? '<button id="collapseall">Close day</button>' : ''}</div>
+    <div class="row filters">
       <select id="filter" aria-label="Filter by platform"><option value="All">All platforms</option>${S.platforms.map(p => `<option value="${p.id}" ${String(S.filter) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
       <select id="afilter" aria-label="Filter by assignee"><option value="all">Everyone</option><option value="${S.me.id}" ${String(S.assigneeFilter) === String(S.me.id) ? 'selected' : ''}>Assigned to me</option><option value="none" ${S.assigneeFilter === 'none' ? 'selected' : ''}>Unassigned</option>${S.team.filter(u => u.id !== S.me.id).map(u => `<option value="${u.id}" ${String(S.assigneeFilter) === String(u.id) ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>
       <select id="sfilter" aria-label="Filter by status"><option value="all">Any status</option><option value="open" ${S.statusFilter === 'open' ? 'selected' : ''}>Not published</option><option value="overdue" ${S.statusFilter === 'overdue' ? 'selected' : ''}>Past due</option>${Object.entries(S.statuses).map(([k, v]) => `<option value="${k}" ${S.statusFilter === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
-      ${filtersOn ? '<button id="clearf" class="iconbtn">Reset filters</button>' : ''}</div></div>
+      ${filtersOn ? '<button id="clearf" class="iconbtn">Reset filters</button>' : ''}</div></div></section>
   ${S.undo ? `<div class="notice row between" style="margin-bottom:18px"><span>${esc(S.undo.label)}.</span><button id="undoclear">${S.undo.kind === 'clear_day' ? 'Undo clear day' : S.undo.kind === 'clear_week' ? 'Undo clear' : 'Undo delete'}</button></div>` : ''}
   ${monthHTML(ts)}${monthlyHTML()}
   ${!S.posts.length ? '<div class="notice">Generate daily slots to create our recurring checklist, or add individual posts. Click any day to plan its posts.</div>' : ''}`;
@@ -354,7 +707,7 @@ async function renderTracking() {
   $('#afilter').onchange = e => { S.assigneeFilter = e.target.value; render(); };
   $('#sfilter').onchange = e => { S.statusFilter = e.target.value; render(); };
   $('#clearf') && ($('#clearf').onclick = () => { S.filter = 'All'; S.assigneeFilter = 'all'; S.statusFilter = 'all'; render(); });
-  $('#collapseall').onclick = () => { S.expanded = null; render(); };
+  if ($('#collapseall')) $('#collapseall').onclick = () => { S.expanded = null; render(); };
   $$('[data-day]').forEach(b => {
     b.onclick = () => { S.expanded = S.expanded === b.dataset.day ? null : b.dataset.day; render(); };
     b.ondragover = e => { if (e.dataTransfer.types.includes('text/post')) { e.preventDefault(); b.classList.add('dragover'); } };
@@ -383,7 +736,7 @@ function monthHTML(ts) {
       const a = ts.filter(t => t.date === d), inMonth = d.slice(0, 7) === monthKey();
       return `<div ${inMonth ? `role="button" tabindex="0" data-day="${d}" aria-expanded="${S.expanded === d}" aria-label="${pretty(d, { weekday: 'long', month: 'long', day: 'numeric' })}: ${count(a)} of ${a.length} published" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}"` : ''} class="day compactday ${!inMonth ? 'other' : ''} ${d === today ? 'today' : ''} ${S.expanded === d ? 'selectedday' : ''}">
         <div class="daynum">${Number(d.slice(-2))}${d === today ? '<small class="accent">Today</small>' : ''}</div>
-        ${inMonth ? `<div class="dailycount ${a.length && count(a) === a.length ? 'complete' : ''} ${!a.length && S.daysOff[d] !== undefined ? 'isoff' : ''}" ${S.daysOff[d] ? `title="${esc(S.daysOff[d])}"` : ''}>${a.length ? `<strong>${count(a)}</strong><span> / ${a.length}</span>` : '<span class="offdash">—</span>'}<small>${a.length ? (count(a) === a.length ? 'Complete' : d < today ? 'Past due' : d === today ? 'Due today' : 'Scheduled') : (S.daysOff[d] !== undefined ? (S.daysOff[d] ? esc(S.daysOff[d].slice(0, 14)) : 'Day off') : 'Day off')}</small></div>${a.some(t => t.monthly_item_id) ? `<span class="monthlymark" title="${a.filter(t => t.monthly_item_id).map(t => esc(t.title || t.type)).join(', ')}">★ ${a.filter(t => t.monthly_item_id).length}</span>` : ''}${a.length ? progress(a) : ''}` : ''}</div>`;
+        ${inMonth ? `<div class="dailycount ${a.length && count(a) === a.length ? 'complete' : ''} ${!a.length && S.daysOff[d] !== undefined ? 'isoff' : ''}" ${S.daysOff[d] ? `title="${esc(S.daysOff[d])}"` : ''}>${a.length ? `<strong>${count(a)}</strong><span> / ${a.length}</span>` : ''}<small>${a.length ? (count(a) === a.length ? 'Complete' : d < today ? 'Past due' : d === today ? 'Due today' : 'Scheduled') : (S.daysOff[d] !== undefined ? (S.daysOff[d] ? esc(S.daysOff[d]) : 'Day off') : 'No posts')}</small></div>${a.some(t => t.monthly_item_id) ? `<span class="monthlymark" title="${a.filter(t => t.monthly_item_id).map(t => esc(t.title || t.type)).join(', ')}">★ ${a.filter(t => t.monthly_item_id).length}</span>` : ''}${a.length ? progress(a) : ''}` : ''}</div>`;
     }).join('')}</div>
     ${open ? `<div class="expandedweek">${ds.filter(d => d === S.expanded && d.slice(0, 7) === monthKey()).map(d => {
       const b = ts.filter(t => t.date === d), dayAll = S.posts.filter(t => t.date === d);
@@ -553,26 +906,6 @@ function bindComments(d, pid) {
   $$('[data-delcomment]', d).forEach(b => b.onclick = async () => {
     if (await act('comments.delete', { id: Number(b.dataset.delcomment) })) { const fresh = await get('posts.get', { id: pid }); $('#comments', d).innerHTML = commentsHTML(fresh.comments); bindComments(d, pid); }
   });
-}
-
-/* ---------- 7. my work ---------- */
-async function renderMine() {
-  const who = S.mineUser && can('reports.view') ? S.mineUser : S.me.id;
-  const d = await get('posts.mine', { today, user_id: who });
-  if (who === S.me.id) { S.myOverdue = d.overdue.length; renderNav(); }
-  const groups = {};
-  for (const t of d.upcoming) (groups[t.date] = groups[t.date] || []).push(t);
-  $('#view').innerHTML = `
-  ${can('reports.view') ? `<div class="row" style="margin-bottom:18px"><span class="muted">Showing work for</span><select id="whosel" style="width:auto">${S.team.filter(u => u.active).map(u => `<option value="${u.id}" ${u.id === who ? 'selected' : ''}>${esc(u.name)}${u.id === S.me.id ? ' (me)' : ''}</option>`).join('')}</select></div>` : ''}
-  <div class="cards"><div class="card"><div class="muted">Past due</div><div class="big ${d.overdue.length ? 'overdue' : ''}">${d.overdue.length}</div><div class="statline">Assigned, not yet published</div></div>
-    <div class="card"><div class="muted">Due today</div><div class="big">${(groups[today] || []).length}</div><div class="statline">On today’s checklist</div></div>
-    <div class="card"><div class="muted">Upcoming</div><div class="big">${d.upcoming.length}</div><div class="statline">Scheduled from today onward</div></div>
-    <div class="card"><div class="muted">Recently published</div><div class="big accent">${d.recent_done.length}</div><div class="statline">Last 20 checked off</div></div></div>
-  ${d.overdue.length ? `<div class="section card"><h2 class="overdue">Past due</h2><div class="checklist">${d.overdue.map(t => taskHTML(t, { showDate: true })).join('')}</div></div>` : ''}
-  <div class="section card"><h2>Upcoming</h2>${Object.keys(groups).length ? Object.entries(groups).map(([date, list]) => `<div class="platformheading" style="--p:var(--teal)">${pretty(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ' · TODAY' : ''}</div>${list.map(t => taskHTML(t)).join('')}`).join('') : '<div class="empty">Nothing upcoming. Ask your manager to assign posts, or pick up unassigned slots on the calendar.</div>'}</div>
-  ${d.recent_done.length ? `<div class="section card"><h2>Recently published</h2><div class="checklist">${d.recent_done.map(t => taskHTML(t, { showDate: true })).join('')}</div></div>` : ''}`;
-  $('#whosel') && ($('#whosel').onchange = e => { S.mineUser = Number(e.target.value); render(); });
-  bindTasks($('#view'));
 }
 
 /* ---------- 8. reports ---------- */
@@ -903,6 +1236,7 @@ async function renderSocials() {
   $('#view').innerHTML = `
     <div class="row between"><h2>Connected profiles</h2><div class="row">
       ${!d.configured && canConfigure ? '<button id="connect-apify">Connect Apify</button>' : ''}
+      ${can('dashboard.view') ? '<button id="social-publishing-overview">Publishing overview</button>' : ''}
       ${manage ? '<button class="primary" id="link-social">Link profile</button>' : ''}
     </div></div>
     ${!d.configured && manage ? `<p class="notice">${canConfigure ? 'Connect your Apify account to load analytics for profiles you have already linked.' : 'Ask the Super Admin to connect Apify to load analytics.'}</p>` : ''}
@@ -916,6 +1250,7 @@ async function renderSocials() {
       <div id="today-social-posts" role="tabpanel" tabindex="0"></div>
     </section>`;
   $('#social-calendar-link').onclick = () => go('social-feed');
+  if ($('#social-publishing-overview')) $('#social-publishing-overview').onclick = () => go('overview');
   bindTodaySocialTabs(d);
   if (!manage) return;
 
@@ -1183,7 +1518,7 @@ async function renderActivity(append = false) {
   if (!append) S.actPage = 0;
   const f = S.actFilter || (S.actFilter = { user_id: '', kind: '', q: '' });
   const r = await get('activity.list', { page: S.actPage, ...f });
-  const kinds = { '': 'All activity', post: 'Posts', day: 'Days', month: 'Generated months', monthly: 'Monthly list', comment: 'Comments', metrics: 'Audience', user: 'Users', role: 'Roles', platform: 'Platforms', auth: 'Sign-ins', backup: 'Backups' };
+  const kinds = { '': 'All activity', customers: 'Customers', post: 'Posts', day: 'Days', month: 'Generated months', monthly: 'Monthly list', comment: 'Comments', metrics: 'Audience', user: 'Users', role: 'Roles', platform: 'Platforms', auth: 'Sign-ins', backup: 'Backups' };
   if (!append) {
     $('#view').innerHTML = `<div class="filters" style="margin-bottom:16px"><select id="af-u"><option value="">Everyone</option>${S.team.map(u => `<option value="${u.id}" ${String(f.user_id) === String(u.id) ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>
       <select id="af-k">${Object.entries(kinds).map(([k, v]) => `<option value="${k}" ${f.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -1282,7 +1617,7 @@ setInterval(() => {
   const newToday = localDate(new Date());
   if (newToday !== today) today = newToday;
   if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && !S.busy && !$('.searchresults')
-    && ['overview', 'tracking', 'mine', 'socials', 'social-feed'].includes(S.page) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    && ['company', 'overview', 'tracking', 'socials', 'social-feed'].includes(S.page) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
     const y = window.scrollY; render().then(() => window.scrollTo(0, y));
   }
 }, 60000);
@@ -1322,7 +1657,10 @@ setInterval(async () => {
     return;
   }
   $('#add').onclick = () => openPost(null, S.page === 'tracking' ? S.expanded : null);
-  $('#menutoggle').onclick = () => $('#sidebar').classList.toggle('open');
+  $('#menutoggle').onclick = () => {
+    const open = $('#sidebar').classList.toggle('open');
+    $('#menutoggle').setAttribute('aria-expanded', String(open));
+  };
   bindSearch();
-  go(location.hash.replace('#/', '') || 'overview', false);
+  go(location.hash.replace('#/', '') || 'company', false);
 })();

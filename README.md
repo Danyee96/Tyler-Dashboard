@@ -63,6 +63,14 @@ Overview cards (combined audience, month completion, today's checklist, past due
 * The day view keeps the original column order **YouTube · X · IG / Facebook · TikTok**, and you can edit it.
 * Existing installs upgrade themselves on the first page load after you upload the new files. No reinstall is needed.
 
+## Company Overview and Customers
+
+Company Overview shows imported customer totals, tracked published content, reported views, connected audience counts, and recent activity. Socials groups the social overview, content tracker, published calendar, audience, and reports.
+
+In **Customers → Import CSV**, upload a Flux customer export or use the downloadable template. A file needs a **Created** date plus **Email** or **Customer ID**. Other supported columns include status, interval, product, renewal and cancellation dates, and a stable membership or subscription ID. Review the summary, then confirm the valid rows. Repeated exports update matching records by source record ID or, when no ID is supplied, by customer, product, and signup date. Existing records stay available when a later export omits them.
+
+The Customers page reports first signups per customer and lets you search individual records. All time, specific dates, and saved campaigns share the same charts and record filters. Black Friday and Global Launch are preconfigured, and admins can add or edit campaign dates. Admins and Super Admins have customer access by default. Maintain copies of the original Flux exports for customer data recovery.
+
 ## Connected social profiles
 
 Open **Socials → Link profile** as an Admin or Super Admin. Enter a public handle or profile URL for Instagram, YouTube, TikTok, X, or Facebook. Connected profiles appear in Socials and on the dashboard with followers or subscribers, recent growth, and supported post, like, and view counts. These are public counts reported by the provider. Manual counts remain available on the Audience page.
@@ -89,7 +97,7 @@ The worker starts due jobs and collects completed results. Admins can use **Sync
 
 ## Added
 * **Logins, roles and permissions.** There is a Super Admin, Admins manage the team, and custom roles are possible.
-* **Assign posts to team members.** There are avatars on every post, plus a **My work** page with overdue, upcoming and recently published posts and a sidebar badge.
+* **Assign posts to team members.** The content calendar shows assignees and supports filtering by person.
 * **Status workflow:** Planned → In progress → Ready to post → Published. There is also an optional post time.
 * **Comments on posts** and a per-post **change history**.
 * **Drag and drop** a post onto another day to move it. There is **Duplicate**, **Mark all published** for a day, and undo for deletes as well as cleared days.
