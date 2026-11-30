@@ -139,10 +139,16 @@ const PAGES = {
   platforms: { label: 'Platforms & templates', ic: '⚙', perm: 'platforms.manage', title: 'Platforms & templates.', sub: 'Channels, content types, daily slots and monthly checklist.' },
   activity: { label: 'Activity log', ic: '☰', perm: 'activity.view', title: 'Activity log.', sub: 'Every change, who made it and when.' },
   data: { label: 'Backup & import', ic: '⇅', perm: ['backup.export', 'backup.import'], title: 'Backup & import.', sub: 'Export everything, or bring in a backup from the old browser dashboard.' },
+  apify: { label: 'Apify', title: 'Apify', sub: 'View the credential used for social sync.', superadmin: true },
   profile: { label: 'My profile', ic: '◎', perm: null, title: 'My profile.', sub: 'Your details and password.' },
 };
-const allowed = k => { const p = PAGES[k]?.perm; return p === null || (Array.isArray(p) ? p.some(can) : can(p)); };
-const settingsPages = ['team', 'roles', 'platforms', 'data', 'profile'];
+const allowed = k => {
+  const page = PAGES[k];
+  if (!page) return false;
+  if (page.superadmin) return S.me.role.slug === 'superadmin';
+  return page.perm === null || (Array.isArray(page.perm) ? page.perm.some(can) : can(page.perm));
+};
+const settingsPages = ['team', 'roles', 'platforms', 'data', 'apify', 'profile'];
 const socialPages = ['socials', 'tracking', 'social-feed', 'audience', 'reports'];
 let socialNavOpen = false;
 
@@ -163,7 +169,7 @@ function renderNav() {
       const links = socialPages.filter(allowed).map(key => navLink(key, true)).join('');
       if (links) {
         html += `<button type="button" id="social-nav-toggle" aria-expanded="${socialNavOpen}" aria-controls="social-nav-links">
-          <span class="ic" aria-hidden="true">◎</span>Socials<span class="social-nav-chevron" aria-hidden="true">⌄</span></button>
+          <span class="ic" aria-hidden="true">◎</span>Socials<span class="social-nav-chevron" aria-hidden="true"></span></button>
           <div id="social-nav-links" ${socialNavOpen ? '' : 'hidden'}>${links}</div>`;
       }
     }
@@ -217,7 +223,7 @@ async function render() {
   $$('[data-settings-page]', settingsNav).forEach(button => button.onclick = () => go(button.dataset.settingsPage));
   try {
     await ({ company: renderCompany, customers: renderCustomers, overview: renderOverview, tracking: renderTracking, reports: renderReports, socials: renderSocials, 'social-feed': renderPublishedCalendar, audience: renderAudience, team: renderTeam,
-      roles: renderRoles, platforms: renderPlatforms, activity: renderActivity, data: renderData, profile: renderProfile })[S.page]();
+      roles: renderRoles, platforms: renderPlatforms, activity: renderActivity, data: renderData, apify: renderApifySettings, profile: renderProfile })[S.page]();
   } catch (e) {
     $('#view').innerHTML = `<div class="notice warn">Couldn't load this page: ${esc(e.message)} <button onclick="render()">Retry</button></div>`;
   }
@@ -1561,6 +1567,41 @@ async function renderData() {
 }
 
 /* ---------- 15. profile ---------- */
+async function renderApifySettings() {
+  const status = await get('socials.token');
+  if (S.page !== 'apify') return;
+  $('#view').innerHTML = `<section class="card apify-settings">
+    <div class="row between"><h2>Apify API token</h2><span class="pill">${status.configured ? 'Connected' : 'Not connected'}</span></div>
+    ${status.configured ? `<label for="settings-apify-token">Current token</label>
+      <div class="row apify-token-row"><input id="settings-apify-token" type="password" placeholder="••••••••••••" readonly autocomplete="off">
+        <button type="button" id="settings-apify-reveal" aria-controls="settings-apify-token" aria-expanded="false">Reveal</button></div>`
+      : '<p class="muted">Connect Apify in Socials to enable social sync.</p><button type="button" id="settings-apify-connect">Open Socials</button>'}
+  </section>`;
+  if (!status.configured) {
+    $('#settings-apify-connect').onclick = () => go('socials');
+    return;
+  }
+  const input = $('#settings-apify-token'), reveal = $('#settings-apify-reveal');
+  reveal.onclick = async () => {
+    if (input.type === 'text') {
+      input.value = '';
+      input.type = 'password';
+      reveal.textContent = 'Reveal';
+      reveal.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    reveal.disabled = true;
+    const result = await act('socials.token', {});
+    if (!reveal.isConnected) return;
+    reveal.disabled = false;
+    if (!result) return;
+    input.type = 'text';
+    input.value = result.token;
+    reveal.textContent = 'Hide';
+    reveal.setAttribute('aria-expanded', 'true');
+  };
+}
+
 async function renderProfile() {
   const m = S.me;
   $('#view').innerHTML = `<div class="two"><div class="card"><form id="pf"><h2>Your details</h2>

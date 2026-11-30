@@ -882,6 +882,16 @@ $routes['socials.connect'] = function () {
     return [];
 };
 
+$routes['socials.token'] = function () {
+    if (!is_superadmin()) fail('Only the Super Admin can view the Apify token.', 403);
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') return ['configured'=>social_enabled()];
+    require_write();
+    $token = trim((string)social_config()['token']);
+    if ($token === '') fail('Apify is not connected.', 404);
+    log_activity('social.token_reveal', 'social', null, 'Viewed the Apify token');
+    return ['token'=>$token];
+};
+
 $routes['socials.add'] = function () {
     require_write();
     need('socials.manage');

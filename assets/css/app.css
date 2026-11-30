@@ -235,8 +235,26 @@ button.primary:hover:not(:disabled), .btnlink.primary:hover {
 
 .nav button.social-nav-child { padding-left: 23px; }
 #social-nav-links:not([hidden]) { display: grid; gap: 2px; }
-.social-nav-chevron { margin-left: auto; transition: transform .15s ease; }
-#social-nav-toggle[aria-expanded=true] .social-nav-chevron { transform: rotate(180deg); }
+.social-nav-chevron {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 6px;
+  background: rgba(179, 201, 226, .09);
+}
+.social-nav-chevron::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateX(-1px) rotate(-45deg);
+  transition: transform .15s ease;
+}
+#social-nav-toggle[aria-expanded=true] .social-nav-chevron::before { transform: translateY(-1px) rotate(45deg); }
 .published-today .weeklabel { display: inline-block; margin: 6px 0 0 8px; }
 .published-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px; margin-top: 14px; }
 .published-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-gradient); }
@@ -510,7 +528,7 @@ dialog::backdrop { background: #060910a6; backdrop-filter: blur(7px); }
   .calendarweek .compactday .daynum small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #sidebar, .social-nav-chevron { transition: none; }
+  #sidebar, .social-nav-chevron::before { transition: none; }
 }
 
 .customer-date-field { min-width: 0; }
@@ -541,3 +559,6 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .customer-picker-grid button[aria-pressed=true] { background: var(--primary-gradient); color: #082720; opacity: 1; font-weight: 750; }
 .customer-picker-footer { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
 .customer-picker-footer button { font-size: 12px; padding: 6px 10px; }
+
+.apify-settings { max-width: 660px; }
+.apify-token-row input { flex: 1 1 210px; width: auto; font-family: ui-monospace, monospace; }
