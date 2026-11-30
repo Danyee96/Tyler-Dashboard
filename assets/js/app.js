@@ -127,7 +127,7 @@ function toast(msg, { error = false, action, actionLabel } = {}) {
 const PAGES = {
   company: { label: 'Company Overview', ic: '◈', perm: 'dashboard.view', title: 'Company Overview', sub: '' },
   customers: { label: 'Customers', ic: '◎', perm: ['customers.view','customers.manage'], title: 'Customers', sub: 'Track signups, campaigns, and customer records.' },
-  socials: { label: 'Overview', ic: '◎', perm: ['metrics.view', 'socials.manage'], title: 'Social Overview', sub: 'Today’s published posts and connected profile analytics.' },
+  socials: { label: 'Overview', ic: '◎', perm: ['metrics.view', 'socials.manage'], title: 'Social Overview', sub: 'Audience growth, publishing progress, and today’s posts.' },
   tracking: { label: 'Content Tracking', ic: '▦', perm: 'content.view', title: 'Content calendar', sub: 'Plan and track posts across your social channels.' },
   'social-feed': { label: 'Published Feed', ic: '▦', perm: ['metrics.view', 'socials.manage'], title: 'Published Feed', sub: 'Browse imported posts by publication date.' },
   audience: { label: 'Audience', ic: '↗', perm: 'metrics.view', title: 'Audience', sub: 'Follower and subscriber counts from connected profiles.' },
@@ -685,17 +685,17 @@ async function renderOverview() {
 }
 
 /** Weekly planning view — the "start of every week, what do we have coming" check from the walkthrough. */
-function weekPlanHTML(w) {
+function weekPlanHTML(w, currentDay = today) {
   if (!w) return '';
   const off = Object.fromEntries(w.days_off.map(o => [o.date, o.reason]));
   const days = []; for (let i = 0; i < 7; i++) { const d = new Date(w.start + 'T12:00:00'); d.setDate(d.getDate() + i); days.push(localDate(d)); }
   const all = w.posts;
   const unassigned = all.filter(t => !t.done && !t.assignee_id).length;
-  return `<div class="section card"><div class="row between"><div><h2>This week <span class="weeklabel">${pretty(w.start)} – ${pretty(w.end)}</span></h2><p class="muted small" style="margin:6px 0 0">${count(all)} of ${all.length} published · ${all.filter(t => !t.done && t.date < today).length} past due${unassigned ? ` · ${unassigned} not assigned yet` : ''}</p></div>${can('content.view') ? '<button id="jump2" onclick="go(\'tracking\')">Open calendar →</button>' : ''}</div>
+  return `<div class="section card"><div class="row between"><div><h2>This week <span class="weeklabel">${pretty(w.start)} – ${pretty(w.end)}</span></h2><p class="muted small" style="margin:6px 0 0">${count(all)} of ${all.length} published · ${all.filter(t => !t.done && t.date < currentDay).length} past due${unassigned ? ` · ${unassigned} not assigned yet` : ''}</p></div>${can('content.view') ? '<button id="jump2" onclick="go(\'tracking\')">Open calendar →</button>' : ''}</div>
     <div class="weekplan">${days.map(d => {
       const a = all.filter(t => t.date === d), mon = a.filter(t => t.monthly_item_id), isOff = off[d] !== undefined && !a.length;
-      const state = !a.length ? (isOff ? 'off' : 'empty') : count(a) === a.length ? 'done' : d < today ? 'late' : d === today ? 'today' : 'todo';
-      return `<button class="wp ${state} ${d === today ? 'istoday' : ''}" data-weekday="${d}"><span class="wpd">${DOW[new Date(d + 'T12:00:00').getDay()]} <b>${Number(d.slice(-2))}</b></span>
+      const state = !a.length ? (isOff ? 'off' : 'empty') : count(a) === a.length ? 'done' : d < currentDay ? 'late' : d === currentDay ? 'today' : 'todo';
+      return `<button class="wp ${state} ${d === currentDay ? 'istoday' : ''}" data-weekday="${d}"><span class="wpd">${DOW[new Date(d + 'T12:00:00').getDay()]} <b>${Number(d.slice(-2))}</b></span>
         <span class="wpc">${a.length ? `${count(a)}/${a.length}` : isOff ? '🌴' : '—'}</span><span class="wps">${isOff ? esc(off[d] || 'Day off') : !a.length ? 'Nothing planned' : state === 'done' ? 'Complete' : state === 'late' ? 'Past due' : state === 'today' ? 'Due today' : 'Scheduled'}</span>
         ${mon.map(t => `<span class="wpm" style="--p:${esc(plat(t.platform_id).color)}">★ ${esc(t.title || t.type)}</span>`).join('')}</button>`;
     }).join('')}</div></div>`;
@@ -1289,13 +1289,42 @@ function socialCards(accounts, manage = false, configured = false) {
   }).join('')}</div>`;
 }
 
+let socialPlanningMonth = '';
+
+function socialPublishingSummary({accounts, planning}) {
+  const reporting = accounts.filter(account => account.followers != null);
+  const audience = reporting.reduce((sum, account) => sum + Number(account.followers), 0);
+  const percent = planning?.month_total ? Math.round(100 * planning.month_done / planning.month_total) : 0;
+  return `<section class="social-performance">
+    <div class="row between social-performance-heading"><h2>${planning ? 'Publishing performance' : 'Social audience'}
+      ${planning ? `<span class="weeklabel">${pretty(planning.month + '-01', {month:'long', year:'numeric'})}</span>` : ''}</h2>
+      ${planning ? '<div class="row"><button data-planning-month="-1" aria-label="Previous month">←</button><button data-planning-month="1" aria-label="Next month">→</button><button id="social-planning-calendar">Open calendar →</button></div>' : ''}</div>
+    <div class="cards">
+      <div class="card"><div class="muted">Combined audience</div><div class="big">${metricNumber(reporting.length ? audience : null)}</div><div class="statline">${reporting.length} of ${accounts.length} profiles reporting · people may follow multiple profiles</div></div>
+      ${planning ? `<div class="card"><div class="muted">Month completion</div><div class="big accent">${percent}%</div><div class="statline">${planning.month_done} of ${planning.month_total} planned posts published</div>${progress([], percent)}</div>
+      <div class="card"><div class="muted">Today’s checklist</div><div class="big">${planning.today_done} <span class="muted social-planned-total">/ ${planning.today_total}</span></div><div class="statline">${planning.today_total - planning.today_done} left today · ${planning.upcoming} open in the next 7 days</div></div>
+      <div class="card"><div class="muted">Past due</div><div class="big ${planning.past_due ? 'overdue' : ''}">${planning.past_due}</div><div class="statline">Uncompleted posts before today</div></div>` : ''}
+    </div>
+  </section>`;
+}
+
+function openSocialTracking(date, expand = false) {
+  S.current = new Date(date + 'T12:00:00');
+  S.current.setDate(1);
+  S.expanded = expand ? date : null;
+  go('tracking');
+}
+
 async function renderSocials() {
-  const d = await get('socials.list');
-  if (S.page !== 'socials') return;
+  const requestedMonth = socialPlanningMonth;
+  const d = await get('socials.list', {planning_month: requestedMonth});
+  if (S.page !== 'socials' || socialPlanningMonth !== requestedMonth) return;
   const manage = can('socials.manage');
   const canConfigure = S.me.role.slug === 'superadmin';
   $('#view').innerHTML = `
-    <div class="row between"><h2>Connected profiles</h2><div class="row">
+    ${socialPublishingSummary(d)}
+    ${weekPlanHTML(d.planning?.week, d.today)}
+    <div class="section row between"><h2>Connected social analytics</h2><div class="row">
       ${!d.configured && canConfigure ? '<button id="connect-apify">Connect Apify</button>' : ''}
       ${can('dashboard.view') ? '<button id="social-publishing-overview">Publishing overview</button>' : ''}
       ${manage ? '<button class="primary" id="link-social">Link profile</button>' : ''}
@@ -1310,6 +1339,17 @@ async function renderSocials() {
       <div class="today-social-tabs" role="tablist" aria-label="Today’s posts by platform"></div>
       <div id="today-social-posts" role="tabpanel" tabindex="0"></div>
     </section>`;
+  $$('[data-planning-month]').forEach(button => button.onclick = () => {
+    const month = new Date(d.planning.month + '-01T12:00:00');
+    month.setMonth(month.getMonth() + Number(button.dataset.planningMonth));
+    socialPlanningMonth = localDate(month).slice(0, 7);
+    render();
+  });
+  if (d.planning) {
+    $('#social-planning-calendar').onclick = () => openSocialTracking(d.planning.month + '-01');
+    $('#jump2').onclick = () => openSocialTracking(d.today);
+    $$('[data-weekday]').forEach(button => button.onclick = () => openSocialTracking(button.dataset.weekday, true));
+  }
   $('#social-calendar-link').onclick = () => go('social-feed');
   if ($('#social-publishing-overview')) $('#social-publishing-overview').onclick = () => go('overview');
   bindTodaySocialTabs(d);

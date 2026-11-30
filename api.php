@@ -114,6 +114,13 @@ function month_bounds(string $m): array
     return [$first, $last];
 }
 
+function publishing_week(string $day): array
+{
+    [$start, $end] = week_bounds($day);
+    return ['start'=>$start, 'end'=>$end, 'posts'=>posts_where('p.post_date BETWEEN ? AND ?', [$start,$end]),
+        'days_off'=>days_off_between($start,$end)];
+}
+
 function user_label(?int $id): string
 {
     if (!$id) return '';
@@ -361,10 +368,7 @@ $routes['overview'] = function () {
         'published_feed' => (can('metrics.view') || can('socials.manage')) ? social_published_feed(6) : [],
         'socials_configured' => can('socials.manage') && social_enabled(),
         'activity' => can('activity.view') ? activity_rows(8, 0, []) : [],
-        'week' => (function () use ($today) {
-            [$ws, $we] = week_bounds($today);
-            return ['start' => $ws, 'end' => $we, 'posts' => posts_where('p.post_date BETWEEN ? AND ?', [$ws, $we]), 'days_off' => days_off_between($ws, $we)];
-        })(),
+        'week' => publishing_week($today),
     ];
 };
 
@@ -860,13 +864,32 @@ $routes['metrics.delete'] = function () {
 
 $routes['socials.list'] = function () {
     if (!can('metrics.view') && !can('socials.manage')) fail('No access.', 403);
+    $today = date('Y-m-d');
+    $planning = null;
+    if (can('content.view') && in('planning_month') !== null) {
+        $month = (string)in('planning_month') ?: substr($today, 0, 7);
+        if (!valid_month($month)) fail('Choose a valid month.');
+        $monthCounts = db_one('SELECT COUNT(*) AS planned, SUM(CASE WHEN done=1 THEN 1 ELSE 0 END) AS published
+            FROM posts WHERE post_date BETWEEN ? AND ?', month_bounds($month));
+        $dayCounts = db_one('SELECT COUNT(*) AS planned, SUM(CASE WHEN done=1 THEN 1 ELSE 0 END) AS published
+            FROM posts WHERE post_date=?', [$today]);
+        $planning = [
+            'month'=>$month, 'month_total'=>(int)$monthCounts['planned'], 'month_done'=>(int)$monthCounts['published'],
+            'today_total'=>(int)$dayCounts['planned'], 'today_done'=>(int)$dayCounts['published'],
+            'past_due'=>(int)db_val('SELECT COUNT(*) FROM posts WHERE done=0 AND post_date<?', [$today]),
+            'upcoming'=>(int)db_val('SELECT COUNT(*) FROM posts WHERE done=0 AND post_date>? AND post_date<=?',
+                [$today,date('Y-m-d', strtotime($today . ' +7 days'))]),
+            'week'=>publishing_week($today),
+        ];
+    }
     return [
         'accounts' => social_dashboard_data(),
         'published_feed' => social_published_feed(60),
-        'today' => date('Y-m-d'),
-        'today_published' => social_published_feed(null, date('Y-m-d'), date('Y-m-d', strtotime('+1 day'))),
+        'today' => $today,
+        'today_published' => social_published_feed(null, $today, date('Y-m-d', strtotime('+1 day'))),
         'configured' => social_enabled(),
         'platforms' => array_map(fn($platform) => $platform['label'], SOCIAL_PLATFORMS),
+        'planning' => $planning,
     ];
 };
 

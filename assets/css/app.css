@@ -624,3 +624,7 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 @media (max-width: 520px) { .company-kpis:has(.company-kpi) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .company-stack { display: grid; min-width: 0; align-content: start; gap: 16px; }
+
+.social-performance-heading { margin-bottom: 16px; }
+.social-performance-heading .weeklabel { display: inline-block; }
+.social-planned-total { font-size: .65em; }
