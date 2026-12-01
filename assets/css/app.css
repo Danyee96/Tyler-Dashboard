@@ -639,11 +639,9 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .tracker-platform { flex: 0 0 420px; min-width: 420px; border-top: 2px solid var(--platform-color); scroll-snap-align: start; }
 .tracker-youtube { flex-basis: 520px; min-width: 520px; }
 .tracker-platform h2 { color: var(--platform-color); }
-.tracker-scroll { overflow-x: auto; margin-top: 12px; }
-.tracker-fields { min-width: 475px; }
-.tracker-youtube .tracker-fields { min-width: 500px; }
-.tracker-entry { display: grid; grid-template-columns: 66px minmax(95px, 1.65fr) 78px minmax(70px, 1fr) 68px; gap: 6px; align-items: center; padding: 5px 0; }
-.tracker-youtube .tracker-entry { grid-template-columns: 66px minmax(95px, 1.65fr) 78px minmax(70px, 1fr) 60px 68px; }
+.tracker-fields { min-width: 0; margin-top: 12px; }
+.tracker-entry { display: grid; grid-template-columns: minmax(42px, .7fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 74px; gap: 6px; align-items: center; padding: 5px 0; }
+.tracker-youtube .tracker-entry { grid-template-columns: minmax(42px, .7fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(42px, .7fr) 74px; }
 .tracker-entry input, .tracker-entry button, .tracker-add select { padding: 7px 6px; font-size: 12px; }
 .tracker-entry input { min-width: 0; }
 .tracker-entry .tracker-format, .tracker-labels { font-size: 12px; color: var(--muted); }
@@ -671,7 +669,6 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
   .tracker-toolbar h2 { font-size: 14px; }
   .tracker-platform, .tracker-youtube { flex-basis: 88vw; min-width: 88vw; }
   .tracker-entry:not(.tracker-labels) { grid-template-columns: repeat(3, minmax(0,1fr)); border-bottom: 1px solid var(--line); padding: 8px 0; }
-  .tracker-fields, .tracker-youtube .tracker-fields { min-width: 0; }
   .tracker-labels { display: none; }
   .tracker-format { grid-column: 1 / -1; }
   .tracker-link { grid-column: span 2; }

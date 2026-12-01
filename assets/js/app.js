@@ -827,9 +827,9 @@ function trackerDaily(date, posts, platforms, hasTarget, off, undo) {
       extras.map(row => trackerRow({}, platform, row.format, row.key, row.format)));
     return `<section class="card tracker-platform ${trackerKind(platform) === 'youtube' ? 'tracker-youtube' : ''}" style="--platform-color:${esc(platform.color)}">
       <div class="row between"><h2>${esc(platform.name)}</h2><span class="muted">${hasTarget && target.target ? `${target.filled} / ${target.target} target filled` : `${own.filter(trackerPublished).length} posted`}</span></div>
-      ${rows.length ? `<div class="tracker-scroll"><div class="tracker-fields">
+      ${rows.length ? `<div class="tracker-fields">
         <div class="tracker-entry tracker-labels" aria-hidden="true"><span>Format</span><span>Link</span><span>24h views</span><span>Topic</span>${trackerKind(platform) === 'youtube' ? '<span>Clicks</span>' : ''}<span></span></div>
-        ${rows.join('')}</div></div>` : '<p class="muted">No rows for this day.</p>'}
+        ${rows.join('')}</div>` : '<p class="muted">No rows for this day.</p>'}
       ${can('content.create') ? `<div class="row tracker-add">${formats.length > 1 ? `<select aria-label="New ${esc(platform.name)} format">${formats.map(format => `<option ${format === 'Short' ? 'selected' : ''}>${esc(format)}</option>`).join('')}</select>` : ''}
         <button type="button" data-track-add="${platform.id}" data-format="${esc(formats[0])}">+ Add ${trackerKind(platform) === 'youtube' ? 'upload' : 'post'}</button></div>` : ''}</section>`;
   }).join('')}</div>`;
