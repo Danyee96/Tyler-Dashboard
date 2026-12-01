@@ -134,7 +134,6 @@ const PAGES = {
   socials: { label: 'Overview', ic: '◎', perm: ['metrics.view', 'socials.manage'], title: 'Social Overview', sub: 'Audience growth, publishing progress, and today’s posts.' },
   tracking: { label: 'Tracking', ic: '▦', perm: 'content.view', title: 'Social Tracking', sub: 'Record posts and see how they performed.' },
   planner: { label: 'Planning tools', perm: 'content.view', title: 'Planning tools', sub: 'Manage templates, assignments, and scheduled posts.' },
-  'social-feed': { label: 'Published Feed', ic: '▦', perm: ['metrics.view', 'socials.manage'], title: 'Published Feed', sub: 'Browse imported posts by publication date.' },
   audience: { label: 'Audience', ic: '↗', perm: 'metrics.view', title: 'Audience', sub: 'Follower and subscriber counts from connected profiles.' },
   reports: { label: 'Reports', ic: '◔', perm: 'reports.view', title: 'Publishing reports', sub: 'Completion, consistency and team performance by month.' },
   overview: { label: 'Publishing overview', perm: 'dashboard.view', title: 'Publishing overview', sub: 'Publishing performance and planning.' },
@@ -154,7 +153,7 @@ const allowed = k => {
   return page.perm === null || (Array.isArray(page.perm) ? page.perm.some(can) : can(page.perm));
 };
 const settingsPages = ['team', 'roles', 'platforms', 'data', 'apify', 'profile'];
-const socialPages = ['tracking', 'social-feed', 'audience'];
+const socialPages = ['tracking', 'audience'];
 const socialDetailPages = ['socials', 'overview', 'reports', 'planner'];
 let socialNavOpen = false;
 
@@ -194,20 +193,12 @@ function renderNav() {
 }
 
 function go(page, push = true) {
-  const feedDay = /^social-feed\/(\d{4}-\d{2}-\d{2})$/.exec(page);
-  if (feedDay) page = 'social-feed';
   if (page === 'mine') page = 'tracking';
   if (page === 'settings') page = settingsPages.find(allowed);
   if (!PAGES[page] || PAGES[page].section || !allowed(page)) page = ['company','socials','tracking','customers','profile'].find(allowed);
-  if (page === 'social-feed') {
-    const date = feedDay?.[1];
-    socialCalendar.day = date && localDate(new Date(date + 'T12:00:00')) === date ? date : '';
-    if (socialCalendar.day) socialCalendar.month = socialCalendar.day.slice(0, 7);
-  }
   S.page = page;
   if (socialPages.includes(page) || socialDetailPages.includes(page)) socialNavOpen = true;
-  const route = page === 'social-feed' && socialCalendar.day ? page + '/' + socialCalendar.day : page;
-  if (push && location.hash !== '#/' + route) history.pushState(null, '', '#/' + route);
+  if (push && location.hash !== '#/' + page) history.pushState(null, '', '#/' + page);
   $('#sidebar').classList.remove('open');
   $('#menutoggle').setAttribute('aria-expanded', 'false');
   return render();
@@ -228,7 +219,7 @@ async function render() {
   ).join('') : '';
   $$('[data-settings-page]', settingsNav).forEach(button => button.onclick = () => go(button.dataset.settingsPage));
   try {
-    await ({ company: renderCompany, customers: renderCustomers, overview: renderOverview, tracking: renderTracker, planner: renderTracking, reports: renderReports, socials: renderSocials, 'social-feed': renderPublishedCalendar, audience: renderAudience, team: renderTeam,
+    await ({ company: renderCompany, customers: renderCustomers, overview: renderOverview, tracking: renderTracker, planner: renderTracking, reports: renderReports, socials: renderSocials, audience: renderAudience, team: renderTeam,
       roles: renderRoles, platforms: renderPlatforms, activity: renderActivity, data: renderData, apify: renderApifySettings, profile: renderProfile })[S.page]();
   } catch (e) {
     $('#view').innerHTML = `<div class="notice warn">Couldn't load this page: ${esc(e.message)} <button onclick="render()">Retry</button></div>`;
@@ -357,8 +348,8 @@ async function renderCompany() {
   const tiles = [
     ...(d.customers === null ? [] : [['Customers', d.customers, d.customer_coverage ? 'Export through ' + customerDateLabel(d.customer_coverage) : 'Import a CSV to get started', 'customers', '◎', 'mint']]),
     ...(analytics ? [
-      ['Content published', d.posts, 'Imported from connected profiles', 'social-feed', '▦', 'blue'],
-      ['Total views', d.views, 'Reported channel and post views', 'social-feed', '▷', 'lilac'],
+      ['Content published', d.posts, 'Imported from connected profiles', 'tracking', '▦', 'blue'],
+      ['Total views', d.views, 'Reported channel and post views', 'tracking', '▷', 'lilac'],
       ['Followers and subscribers', totalAudience, `${audience.length} reporting platform${audience.length === 1 ? '' : 's'}`, 'socials', '↗', 'gold']
     ] : []),
   ];
@@ -376,12 +367,6 @@ async function renderCompany() {
       ${trends.length > 1 ? `<div class="row company-trend-options" role="group" aria-label="Trend metric">${trends.map(metric =>
         `<button type="button" data-company-metric="${metric}" aria-pressed="${metric===companyView.metric}">${metric==='customers'?'Customer signups':'Published posts'}</button>`).join('')}</div>` : ''}
       <div id="company-trend-plot"></div></section>` : ''}
-    ${analytics ? `<section class="card"><div class="row between"><h2>Recent posts</h2><button class="iconbtn company-panel-link" data-company-page="social-feed">Published feed →</button></div>
-      ${d.recent_posts.length ? `<div class="company-recent">${d.recent_posts.map(item => `<button type="button" class="company-recent-row" data-company-page="social-feed/${esc(item.workspace_date)}">
-        ${publishedVisual(item,true)}<span class="company-recent-text"><strong>${esc(item.caption || 'Published post')}</strong>
-          <small>${esc(item.label)} · ${esc(item.published_label)}</small></span><span class="muted" aria-hidden="true">›</span></button>`).join('')}</div>`
-        : '<p class="muted">Published posts will appear after a social sync.</p>'}
-    </section>` : ''}
   </div>` : ''}
   <div class="company-stack">
     ${analytics ? `<section class="card company-audience"><div class="row between"><h2>Social audience</h2><button class="iconbtn company-panel-link" data-company-page="socials">View profiles →</button></div>
@@ -399,9 +384,7 @@ async function renderCompany() {
   </div>
   </div>`;
   $$('[data-company-page]').forEach(b => b.onclick = () => {
-    const page = b.dataset.companyPage;
-    if (page.startsWith('social-feed/')) socialCalendar.platform = 'all';
-    return go(page);
+    return go(b.dataset.companyPage);
   });
   bindPublishedImages($('#view'));
   const plot = () => {
@@ -657,8 +640,6 @@ async function renderOverview() {
   ${canViewSocials() ? `<section class="section" ${d.socials_configured && d.socials.length ? 'data-social-poll' : ''}><div class="row between"><h2>Connected social analytics</h2><button id="go-socials">${can('socials.manage') ? 'Manage profiles' : 'View Socials'} →</button></div>
     ${can('socials.manage') && !d.socials_configured ? '<p class="notice">Connect Apify in Socials to load analytics for your linked profiles.</p>' : ''}
     <div id="dashboard-social-cards">${d.socials.length ? socialCards(d.socials) : '<p class="muted">No social profiles linked yet.</p>'}</div></section>` : ''}
-  ${canViewSocials() ? `<section class="section card"><div class="row between"><h2>Recent uploads</h2><button id="go-published">View published feed →</button></div>
-    <div id="dashboard-published-feed">${publishedFeedHTML(d.published_feed)}</div></section>` : ''}
   <div class="section row between" style="margin-bottom:16px"><h2>Publishing platforms and manual counts</h2>${can('metrics.update') ? '<button id="metrics">Update audience counts</button>' : ''}</div>
   <div class="platforms">${plats.map(p => {
     const a = ts.filter(t => t.platform_id === p.id), now = m ? m.current[p.id] : null, prev = m ? m.previous[p.id] : null;
@@ -682,7 +663,6 @@ async function renderOverview() {
   $('#jump') && ($('#jump').onclick = () => openTracker(monthKey() + '-01', 'month'));
   $('#metrics') && ($('#metrics').onclick = openMetrics);
   $('#go-socials') && ($('#go-socials').onclick = () => go('socials'));
-  $('#go-published') && ($('#go-published').onclick = () => go('social-feed'));
   $('#build') && ($('#build').onclick = () => { go('planner'); openPlan(); });
   $('#todaybutton') && ($('#todaybutton').onclick = () => openTracker(today));
   $$('[data-weekday]').forEach(b => b.onclick = () => openTracker(b.dataset.weekday));
@@ -933,7 +913,6 @@ async function renderTracker() {
       `<button type="button" data-track-mode="${key}" aria-pressed="${mode === key}">${label}</button>`).join('')}</div>
     <div class="row"><button data-track-step="-1" aria-label="Previous period">←</button><h2>${heading}</h2><button data-track-step="1" aria-label="Next period">→</button><button data-track-today>Today</button></div>
   </div><div class="row tracker-tools">
-    ${allowed('social-feed') ? '<button class="iconbtn" data-track-page="social-feed">Published feed ↗</button>' : ''}
     ${allowed('reports') ? '<button class="iconbtn" data-track-page="reports">Reports ↗</button>' : ''}
     <button class="iconbtn" data-track-page="planner">Planning tools ↗</button>
   </div>${mode === 'day' ? trackerDaily(date, data.posts, platforms, trackerWeekday(date) && !daysOff.has(date), daysOff.has(date), data.undo) :
@@ -1440,10 +1419,6 @@ function bindPublishedPlatformFilters() {
   });
 }
 
-async function showPublishedDay(date) {
-  await go('social-feed/' + date);
-  $('#published-day-title')?.focus();
-}
 
 function renderPublishedDay(date, data, posts) {
   const title = pretty(date, {dateStyle:'full'});
@@ -1617,7 +1592,6 @@ async function renderSocials() {
     $('#jump2').onclick = () => openSocialTracking(d.today);
     $$('[data-weekday]').forEach(button => button.onclick = () => openSocialTracking(button.dataset.weekday, true));
   }
-  $('#social-calendar-link').onclick = () => go('social-feed');
   if ($('#social-publishing-overview')) $('#social-publishing-overview').onclick = () => go('overview');
   bindTodaySocialTabs(d);
   if (!manage) return;
@@ -2092,7 +2066,7 @@ setInterval(() => {
   const newToday = workspaceDate();
   if (newToday !== today) today = newToday;
   if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && !S.busy && !$('.searchresults')
-    && ['company', 'overview', 'tracking', 'socials', 'social-feed', 'audience'].includes(S.page) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    && ['company', 'overview', 'tracking', 'socials', 'audience'].includes(S.page) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
     const y = window.scrollY; render().then(() => window.scrollTo(0, y));
   }
 }, 60000);
@@ -2100,7 +2074,7 @@ setInterval(() => {
 // Let open admin analytics screens start and collect due jobs without cron.
 setInterval(async () => {
   const page = S.page;
-  if (!['socials', 'social-feed', 'overview', 'audience'].includes(page) || !can('socials.manage') || S.busy ||
+  if (!['socials', 'overview', 'audience'].includes(page) || !can('socials.manage') || S.busy ||
       document.visibilityState !== 'visible' || $('dialog[open]') ||
       !$('[data-social-poll]')) return;
   try {
@@ -2111,10 +2085,7 @@ setInterval(async () => {
     } else {
       const data = await get('socials.list');
       const cards = $('#dashboard-social-cards');
-      if (S.page === page && cards) {
-        if (data.accounts.length) cards.innerHTML = socialCards(data.accounts);
-        $('#dashboard-published-feed').innerHTML = publishedFeedHTML(data.published_feed.slice(0, 6));
-      }
+      if (S.page === page && cards && data.accounts.length) cards.innerHTML = socialCards(data.accounts);
     }
   } catch (e) {
     // The next poll or cron pass can retry.
