@@ -14,6 +14,10 @@ const CSRF = document.querySelector('meta[name=csrf]').content;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function localDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 let today = localDate(new Date());
+let workspaceTimezone;
+function workspaceDate() {
+  return workspaceTimezone ? new Intl.DateTimeFormat('en-CA', {timeZone:workspaceTimezone, year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date()) : localDate(new Date());
+}
 
 const S = {
   me: null, platforms: [], team: [], statuses: {}, undo: null, workspace: {},
@@ -128,7 +132,8 @@ const PAGES = {
   company: { label: 'Company Overview', ic: '◈', perm: 'dashboard.view', title: 'Company Overview', sub: '' },
   customers: { label: 'Customers', ic: '◎', perm: ['customers.view','customers.manage'], title: 'Customers', sub: 'Track signups, campaigns, and customer records.' },
   socials: { label: 'Overview', ic: '◎', perm: ['metrics.view', 'socials.manage'], title: 'Social Overview', sub: 'Audience growth, publishing progress, and today’s posts.' },
-  tracking: { label: 'Content Tracking', ic: '▦', perm: 'content.view', title: 'Content calendar', sub: 'Plan and track posts across your social channels.' },
+  tracking: { label: 'Tracking', ic: '▦', perm: 'content.view', title: 'Social Tracking', sub: 'Record posts and see how they performed.' },
+  planner: { label: 'Planning tools', perm: 'content.view', title: 'Planning tools', sub: 'Manage templates, assignments, and scheduled posts.' },
   'social-feed': { label: 'Published Feed', ic: '▦', perm: ['metrics.view', 'socials.manage'], title: 'Published Feed', sub: 'Browse imported posts by publication date.' },
   audience: { label: 'Audience', ic: '↗', perm: 'metrics.view', title: 'Audience', sub: 'Follower and subscriber counts from connected profiles.' },
   reports: { label: 'Reports', ic: '◔', perm: 'reports.view', title: 'Publishing reports', sub: 'Completion, consistency and team performance by month.' },
@@ -149,7 +154,8 @@ const allowed = k => {
   return page.perm === null || (Array.isArray(page.perm) ? page.perm.some(can) : can(page.perm));
 };
 const settingsPages = ['team', 'roles', 'platforms', 'data', 'apify', 'profile'];
-const socialPages = ['socials', 'tracking', 'social-feed', 'audience', 'reports'];
+const socialPages = ['tracking', 'social-feed', 'audience'];
+const socialDetailPages = ['socials', 'overview', 'reports', 'planner'];
 let socialNavOpen = false;
 
 function renderNav() {
@@ -173,7 +179,7 @@ function renderNav() {
           <div id="social-nav-links" ${socialNavOpen ? '' : 'hidden'}>${links}</div>`;
       }
     }
-    if (k === 'overview' || settingsPages.includes(k) || socialPages.includes(k) || !allowed(k)) continue;
+    if (socialDetailPages.includes(k) || settingsPages.includes(k) || socialPages.includes(k) || !allowed(k)) continue;
     html += navLink(k);
   }
   $('#nav').innerHTML = html;
@@ -199,7 +205,7 @@ function go(page, push = true) {
     if (socialCalendar.day) socialCalendar.month = socialCalendar.day.slice(0, 7);
   }
   S.page = page;
-  if (socialPages.includes(page) || page === 'overview') socialNavOpen = true;
+  if (socialPages.includes(page) || socialDetailPages.includes(page)) socialNavOpen = true;
   const route = page === 'social-feed' && socialCalendar.day ? page + '/' + socialCalendar.day : page;
   if (push && location.hash !== '#/' + route) history.pushState(null, '', '#/' + route);
   $('#sidebar').classList.remove('open');
@@ -222,7 +228,7 @@ async function render() {
   ).join('') : '';
   $$('[data-settings-page]', settingsNav).forEach(button => button.onclick = () => go(button.dataset.settingsPage));
   try {
-    await ({ company: renderCompany, customers: renderCustomers, overview: renderOverview, tracking: renderTracking, reports: renderReports, socials: renderSocials, 'social-feed': renderPublishedCalendar, audience: renderAudience, team: renderTeam,
+    await ({ company: renderCompany, customers: renderCustomers, overview: renderOverview, tracking: renderTracker, planner: renderTracking, reports: renderReports, socials: renderSocials, 'social-feed': renderPublishedCalendar, audience: renderAudience, team: renderTeam,
       roles: renderRoles, platforms: renderPlatforms, activity: renderActivity, data: renderData, apify: renderApifySettings, profile: renderProfile })[S.page]();
   } catch (e) {
     $('#view').innerHTML = `<div class="notice warn">Couldn't load this page: ${esc(e.message)} <button onclick="render()">Retry</button></div>`;
@@ -673,13 +679,13 @@ async function renderOverview() {
   `;
   $('#pm').onclick = () => { S.current.setMonth(S.current.getMonth() - 1); render(); };
   $('#nm').onclick = () => { S.current.setMonth(S.current.getMonth() + 1); render(); };
-  $('#jump') && ($('#jump').onclick = () => go('tracking'));
+  $('#jump') && ($('#jump').onclick = () => openTracker(monthKey() + '-01', 'month'));
   $('#metrics') && ($('#metrics').onclick = openMetrics);
   $('#go-socials') && ($('#go-socials').onclick = () => go('socials'));
   $('#go-published') && ($('#go-published').onclick = () => go('social-feed'));
-  $('#build') && ($('#build').onclick = () => { go('tracking'); openPlan(); });
-  $('#todaybutton') && ($('#todaybutton').onclick = () => { S.current = new Date(today + 'T12:00:00'); S.current.setDate(1); S.expanded = today; go('tracking'); });
-  $$('[data-weekday]').forEach(b => b.onclick = () => { S.current = new Date(b.dataset.weekday + 'T12:00:00'); S.current.setDate(1); S.expanded = b.dataset.weekday; go('tracking'); });
+  $('#build') && ($('#build').onclick = () => { go('planner'); openPlan(); });
+  $('#todaybutton') && ($('#todaybutton').onclick = () => openTracker(today));
+  $$('[data-weekday]').forEach(b => b.onclick = () => openTracker(b.dataset.weekday));
   $('#goact') && ($('#goact').onclick = () => go('activity'));
   bindTasks($('#view'));
 }
@@ -691,7 +697,7 @@ function weekPlanHTML(w, currentDay = today) {
   const days = []; for (let i = 0; i < 7; i++) { const d = new Date(w.start + 'T12:00:00'); d.setDate(d.getDate() + i); days.push(localDate(d)); }
   const all = w.posts;
   const unassigned = all.filter(t => !t.done && !t.assignee_id).length;
-  return `<div class="section card"><div class="row between"><div><h2>This week <span class="weeklabel">${pretty(w.start)} – ${pretty(w.end)}</span></h2><p class="muted small" style="margin:6px 0 0">${count(all)} of ${all.length} published · ${all.filter(t => !t.done && t.date < currentDay).length} past due${unassigned ? ` · ${unassigned} not assigned yet` : ''}</p></div>${can('content.view') ? '<button id="jump2" onclick="go(\'tracking\')">Open calendar →</button>' : ''}</div>
+  return `<div class="section card"><div class="row between"><div><h2>This week <span class="weeklabel">${pretty(w.start)} – ${pretty(w.end)}</span></h2><p class="muted small" style="margin:6px 0 0">${count(all)} of ${all.length} published · ${all.filter(t => !t.done && t.date < currentDay).length} past due${unassigned ? ` · ${unassigned} not assigned yet` : ''}</p></div>${can('content.view') ? '<button id="jump2" onclick="openTracker(today, \'month\')">Open calendar →</button>' : ''}</div>
     <div class="weekplan">${days.map(d => {
       const a = all.filter(t => t.date === d), mon = a.filter(t => t.monthly_item_id), isOff = off[d] !== undefined && !a.length;
       const state = !a.length ? (isOff ? 'off' : 'empty') : count(a) === a.length ? 'done' : d < currentDay ? 'late' : d === currentDay ? 'today' : 'todo';
@@ -739,6 +745,265 @@ async function loadMonth() {
   const [a, m] = await Promise.all([get('posts.list', { from: monthKey() + '-01', to: lastDay() }), get('monthly.list', { month: monthKey() })]);
   S.posts = a.posts; S.undo = a.undo; S.monthly = m.items;
   S.daysOff = Object.fromEntries((a.days_off || []).map(o => [o.date, o.reason]));
+}
+
+const trackerTargets = {
+  youtube: [['Long form', 1], ['Short', 4]],
+  instagram: [['Reel', 4]],
+  x: [['Post', 6]],
+  tiktok: [['Video', 4]],
+};
+const tracker = {date: '', mode: 'day', extras: [], drafts: new Map(), saving: new Set(), next: 0};
+const trackerDate = date => new Date(date + 'T12:00:00Z');
+function trackerShift(date, days) {
+  const day = trackerDate(date);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+const trackerWeek = date => trackerShift(date, -trackerDate(date).getUTCDay());
+const trackerKind = platform => platform.name.toLowerCase() === 'twitter' ? 'x' : platform.name.toLowerCase();
+function trackerFormat(post, platform) {
+  const type = post.type || 'Post';
+  switch (trackerKind(platform)) {
+    case 'youtube': return /^long form/i.test(type) ? 'Long form' : /^short/i.test(type) ? 'Short' : type;
+    case 'instagram': return /^reel/i.test(type) ? 'Reel' : type;
+    case 'x': return 'Post';
+    case 'tiktok': return /^(video|short)/i.test(type) ? 'Video' : type;
+    default: return type;
+  }
+}
+const trackerClicks = (platform, format) => trackerKind(platform) === 'youtube' && format === 'Long form';
+function trackerLink(value) {
+  try {
+    return ['https:', 'http:'].includes(new URL(value).protocol) ? value : '';
+  } catch {
+    return '';
+  }
+}
+const trackerPublished = post => Boolean(trackerLink(post.link));
+function trackerTotal(posts, key) {
+  const counts = posts.map(post => post.tracking?.[key]).filter(value => value != null);
+  return metricNumber(counts.length ? counts.reduce((sum, value) => sum + value, 0) : null);
+}
+const trackerWeekday = day => trackerDate(day).getUTCDay() % 6 !== 0;
+function trackerProgress(posts, platforms) {
+  const missing = [];
+  let target = 0;
+  for (const platform of platforms) {
+    const own = posts.filter(post => post.platform_id === platform.id && trackerPublished(post));
+    let gap = 0;
+    for (const [format, quota] of trackerTargets[trackerKind(platform)] || []) {
+      target += quota;
+      gap += Math.max(0, quota - own.filter(post => trackerFormat(post, platform) === format).length);
+    }
+    if (gap) missing.push([platform.name, gap]);
+  }
+  const remaining = missing.reduce((sum, [, count]) => sum + count, 0);
+  return {target, remaining, filled: target - remaining, missing};
+}
+
+function trackerRow(post, platform, format, key, label, slot = '') {
+  const saved = post.id != null;
+  const editable = saved ? canEditPost(post) : can('content.create');
+  const saving = tracker.saving.has(String(key));
+  const fields = tracker.drafts.get(String(key)) || {link:post.link, title:post.title, views:post.tracking?.views, clicks:post.tracking?.clicks};
+  const input = (name, text, type, attrs = '') => `<input name="${name}" aria-label="${esc(label + ' ' + text)}" placeholder="${text}" type="${type}" value="${esc(fields[name])}" ${attrs} ${saving ? 'disabled' : editable ? '' : 'readonly'}>`;
+  return `<form class="tracker-entry" data-track-row="${esc(key)}" data-post="${post.id || ''}" data-platform="${platform.id}" data-format="${esc(format)}" data-slot="${slot}">
+    <span class="tracker-format">${esc(label)}</span>
+    <div class="tracker-link">${input('link','Link','url','maxlength="500"')}${trackerLink(post.link) ? `<a href="${esc(post.link)}" target="_blank" rel="noopener noreferrer" aria-label="Open saved post">↗</a>` : ''}</div>
+    ${input('views','24h views','number','min="0" max="999999999999" step="1"')}
+    ${input('title','Topic','text','maxlength="255"')}
+    ${trackerKind(platform) === 'youtube' ? `<div>${trackerClicks(platform, format) ? input('clicks','Clicks','number','min="0" max="999999999999" step="1"') : '<span class="muted">—</span>'}</div>` : ''}
+    <div class="row tracker-row-actions">${editable ? `<button type="submit" ${saving ? 'disabled' : ''}>${saving ? 'Saving…' : 'Save'}</button>` : ''}
+      ${saved && !saving && can('content.delete') ? `<button type="button" data-track-delete="${post.id}" class="iconbtn danger" aria-label="Delete ${esc(label)}">✕</button>` : ''}
+      ${!saved && !saving && key.startsWith('extra-') ? `<button type="button" class="iconbtn" data-track-discard="${esc(key)}" aria-label="Remove unsaved row">✕</button>` : ''}</div>
+  </form>`;
+}
+
+function trackerDaily(date, posts, platforms, hasTarget, off, undo) {
+  const published = posts.filter(trackerPublished);
+  const target = trackerProgress(posts, platforms);
+  const missingViews = published.filter(post => post.tracking?.views == null).length;
+  return `<div class="row tracker-summary"><strong>${published.length} posted</strong>
+    <span>${hasTarget && target.target ? `${target.filled} / ${target.target} target slots filled · ${target.remaining} remaining` : 'No target'}</span>
+    <span class="muted">${missingViews} awaiting views</span>
+    ${can('content.generate') && (trackerWeekday(date) || off) ? `<button data-track-off="${off ? 0 : 1}">${off ? 'Restore weekday target' : 'Mark day off'}</button>` : ''}
+    ${undo ? '<button data-track-undo>Undo last removal</button>' : ''}
+  </div>
+  <div class="tracker-cards">${platforms.map(platform => {
+    const own = posts.filter(post => post.platform_id === platform.id);
+    const target = trackerProgress(own, [platform]);
+    const quota = trackerTargets[trackerKind(platform)] || [];
+    const remaining = [...own];
+    const slots = hasTarget ? quota.flatMap(([format, amount]) => Array.from({length:amount}, (_, index) => {
+      let found = remaining.findIndex(post => trackerFormat(post, platform) === format && post.tracking?.slot === index + 1);
+      if (found < 0) found = remaining.findIndex(post => trackerFormat(post, platform) === format && post.tracking?.slot == null);
+      const post = found >= 0 ? remaining.splice(found, 1)[0] : {};
+      return trackerRow(post, platform, format, post.id ?? `${date}-${platform.id}-${format}-${index}`, amount > 1 ? `${format} ${index + 1}` : format, index + 1);
+    })) : [];
+    const extras = tracker.extras.filter(row => row.date === date && row.platform === platform.id);
+    const formats = quota.length ? quota.map(([format]) => format) : platform.types.length ? platform.types : ['Post'];
+    const rows = slots.concat(remaining.map(post => trackerRow(post, platform, trackerFormat(post, platform), post.id, trackerFormat(post, platform))),
+      extras.map(row => trackerRow({}, platform, row.format, row.key, row.format)));
+    return `<section class="card tracker-platform ${trackerKind(platform) === 'youtube' ? 'tracker-youtube' : ''}" style="--platform-color:${esc(platform.color)}">
+      <div class="row between"><h2>${esc(platform.name)}</h2><span class="muted">${hasTarget && target.target ? `${target.filled} / ${target.target} target filled` : `${own.filter(trackerPublished).length} posted`}</span></div>
+      ${rows.length ? `<div class="tracker-scroll"><div class="tracker-fields">
+        <div class="tracker-entry tracker-labels" aria-hidden="true"><span>Format</span><span>Link</span><span>24h views</span><span>Topic</span>${trackerKind(platform) === 'youtube' ? '<span>Clicks</span>' : ''}<span></span></div>
+        ${rows.join('')}</div></div>` : '<p class="muted">No rows for this day.</p>'}
+      ${can('content.create') ? `<div class="row tracker-add">${formats.length > 1 ? `<select aria-label="New ${esc(platform.name)} format">${formats.map(format => `<option ${format === 'Short' ? 'selected' : ''}>${esc(format)}</option>`).join('')}</select>` : ''}
+        <button type="button" data-track-add="${platform.id}" data-format="${esc(formats[0])}">+ Add ${trackerKind(platform) === 'youtube' ? 'upload' : 'post'}</button></div>` : ''}</section>`;
+  }).join('')}</div>`;
+}
+
+function trackerWeekly(posts, platforms) {
+  return `<div class="row tracker-summary"><strong>${posts.length} posts</strong>
+    <span>${trackerTotal(posts, 'views')} recorded 24h views</span><span>${trackerTotal(posts, 'clicks')} recorded long-form clicks</span></div>
+    <div class="tracker-cards">${platforms.map(platform => {
+      const own = posts.filter(post => post.platform_id === platform.id);
+      const youtube = trackerKind(platform) === 'youtube';
+      return `<section class="card tracker-platform" style="--platform-color:${esc(platform.color)}"><div class="row between"><h2>${esc(platform.name)}</h2>
+        <span class="muted">${own.length} posts · ${trackerTotal(own,'views')} views</span></div>
+        ${own.length ? `<div class="tablewrap"><table class="grid"><thead><tr><th>Date</th><th>Format</th><th>Link</th><th>24h views</th><th>Topic</th>${youtube ? '<th>Clicks</th>' : ''}</tr></thead>
+        <tbody>${own.map(post => `<tr><td><button class="iconbtn" data-track-day="${post.date}">${pretty(post.date)}</button></td><td>${esc(trackerFormat(post, platform))}</td><td><a href="${esc(trackerLink(post.link))}" target="_blank" rel="noopener noreferrer">Open post ↗</a></td>
+        <td>${metricNumber(post.tracking?.views)}</td><td>${esc(post.title || '—')}</td>${youtube ? `<td>${metricNumber(post.tracking?.clicks)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">No posts recorded this week.</p>'}
+        </section>`;
+    }).join('')}</div>`;
+}
+
+function trackerMonthly(first, start, end, posts, platforms, daysOff, workspaceToday) {
+  const byDay = new Map();
+  for (const post of posts) {
+    if (!byDay.has(post.date)) byDay.set(post.date, []);
+    byDay.get(post.date).push(post);
+  }
+  const published = rows => rows.filter(trackerPublished);
+  const stats = rows => `<span>${rows.length} posted</span><span>${trackerTotal(rows, 'views')} views</span>`;
+  const cells = [];
+  for (let week = start; week <= end; week = trackerShift(week, 7)) {
+    const dates = Array.from({length:7}, (_, index) => trackerShift(week, index));
+    for (const day of dates) {
+      const rows = byDay.get(day) || [];
+      const {target, remaining, filled, missing} = trackerProgress(rows, platforms);
+      const hasTarget = target && trackerWeekday(day) && !daysOff.has(day);
+      const status = !hasTarget ? 'No target' : !remaining ? 'Hit' : day < workspaceToday ? 'Missed' : day === workspaceToday ? 'In progress' : 'Scheduled';
+      cells.push(`<button class="tracker-cell ${day.slice(0,7) !== first.slice(0,7) ? 'outside' : ''} ${day === workspaceToday ? 'current' : ''}" data-track-day="${day}" aria-label="Open daily tracker for ${pretty(day)}">
+        <strong>${Number(day.slice(-2))}</strong>${stats(published(rows))}
+        <span class="tracker-target ${status === 'Missed' ? 'overdue' : status === 'Hit' ? 'accent' : ''}">${hasTarget ? `${filled} / ${target} · ${status}` : status}</span>
+        ${hasTarget && remaining && day <= workspaceToday ? `<small class="muted">${missing.map(([name, count]) => `${count} ${esc(name)}`).join(', ')} short</small>` : ''}
+        </button>`);
+    }
+    cells.push(`<button class="tracker-cell tracker-week-total" data-track-week="${week}"><strong>${pretty(week)} – ${pretty(dates[6])}</strong>${stats(published(dates.flatMap(day => byDay.get(day) || [])))}</button>`);
+  }
+  const inMonth = published(posts.filter(post => post.date.slice(0,7) === first.slice(0,7)));
+  return `<div class="tracker-month-scroll" tabindex="0" aria-label="Monthly content calendar"><div class="tracker-month">
+    ${[...DOW, 'Weekly overview'].map(day => `<span class="tracker-weekday">${day}</span>`).join('')}${cells.join('')}</div></div>
+    <section class="section"><h2>Monthly overview</h2><div class="tracker-month-totals">
+      ${[['All socials', inMonth], ...platforms.map(platform => [platform.name, inMonth.filter(post => post.platform_id === platform.id)])].map(([name, rows]) =>
+      `<article class="card"><h3>${esc(name)}</h3><dl class="socialmetrics"><div><dt>Posts published</dt><dd>${metricNumber(rows.length)}</dd></div>
+        <div><dt>Recorded 24h views</dt><dd>${trackerTotal(rows,'views')}</dd></div></dl></article>`).join('')}</div></section>`;
+}
+
+function openTracker(date, mode = 'day') {
+  tracker.date = date;
+  tracker.mode = mode;
+  return go('tracking');
+}
+
+async function renderTracker() {
+  const date = tracker.date ||= today;
+  const mode = tracker.mode;
+  const first = date.slice(0, 8) + '01';
+  const month = trackerDate(first);
+  month.setUTCMonth(month.getUTCMonth() + 1);
+  const end = trackerShift(month.toISOString().slice(0,10), -1);
+  const start = mode === 'day' ? date : trackerWeek(mode === 'week' ? date : first);
+  const through = mode === 'month' ? trackerShift(trackerWeek(end), 6) : mode === 'week' ? trackerShift(start, 6) : date;
+  const data = await get('posts.list', {from:start, to:through});
+  if (S.page !== 'tracking' || tracker.date !== date || tracker.mode !== mode) return;
+  const daysOff = new Set(data.days_off.map(item => item.date));
+  const ids = new Set(data.posts.map(post => post.platform_id));
+  const platformOrder = Object.keys(trackerTargets);
+  const platformRank = platform => platformOrder.includes(trackerKind(platform)) ? platformOrder.indexOf(trackerKind(platform)) : platformOrder.length;
+  const platforms = S.platforms.filter(platform => (platform.active && trackerTargets[trackerKind(platform)]) || ids.has(platform.id))
+    .sort((a,b) => platformRank(a) - platformRank(b));
+  const heading = mode === 'month' ? pretty(first, {month:'long', year:'numeric'}) : mode === 'week' ?
+    `${pretty(start)} – ${pretty(through)}` : pretty(date, {weekday:'long', month:'short', day:'numeric', year:'numeric'});
+  $('#view').innerHTML = `<div class="row between tracker-toolbar">
+    <div class="company-segment" role="group" aria-label="Tracking view">${[['day','Daily'],['week','Weekly'],['month','Monthly']].map(([key, label]) =>
+      `<button type="button" data-track-mode="${key}" aria-pressed="${mode === key}">${label}</button>`).join('')}</div>
+    <div class="row"><button data-track-step="-1" aria-label="Previous period">←</button><h2>${heading}</h2><button data-track-step="1" aria-label="Next period">→</button><button data-track-today>Today</button></div>
+  </div><div class="row tracker-tools">
+    ${allowed('social-feed') ? '<button class="iconbtn" data-track-page="social-feed">Published feed ↗</button>' : ''}
+    ${allowed('reports') ? '<button class="iconbtn" data-track-page="reports">Reports ↗</button>' : ''}
+    <button class="iconbtn" data-track-page="planner">Planning tools ↗</button>
+  </div>${mode === 'day' ? trackerDaily(date, data.posts, platforms, trackerWeekday(date) && !daysOff.has(date), daysOff.has(date), data.undo) :
+    mode === 'week' ? trackerWeekly(data.posts.filter(trackerPublished), platforms) : trackerMonthly(first, start, end, data.posts, platforms, daysOff, today)}`;
+  $$('[data-track-page]').forEach(button => button.onclick = () => {
+    if (button.dataset.trackPage === 'planner') {
+      S.current = new Date(first + 'T12:00:00');
+      S.expanded = date;
+    }
+    go(button.dataset.trackPage);
+  });
+  $$('[data-track-mode]').forEach(button => button.onclick = () => openTracker(date, button.dataset.trackMode));
+  $$('[data-track-step]').forEach(button => button.onclick = () => {
+    const step = Number(button.dataset.trackStep);
+    if (mode === 'month') {
+      const next = trackerDate(first);
+      next.setUTCMonth(next.getUTCMonth() + step);
+      return openTracker(next.toISOString().slice(0,10), mode);
+    }
+    return openTracker(trackerShift(date, step * (mode === 'week' ? 7 : 1)), mode);
+  });
+  $('[data-track-today]').onclick = () => openTracker(today);
+  $$('[data-track-day]').forEach(button => button.onclick = () => openTracker(button.dataset.trackDay));
+  $$('[data-track-week]').forEach(button => button.onclick = () => openTracker(button.dataset.trackWeek, 'week'));
+  if ($('[data-track-off]')) $('[data-track-off]').onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    if (await act('days_off.set', {date, off:button.dataset.trackOff === '1'}, 'Target updated') && S.page === 'tracking') refresh();
+    button.disabled = false;
+  };
+  if ($('[data-track-undo]')) $('[data-track-undo]').onclick = doUndo;
+  $$('[data-track-add]').forEach(button => button.onclick = async () => {
+    const key = 'extra-' + ++tracker.next;
+    tracker.extras.push({key,date,platform:Number(button.dataset.trackAdd),format:$('select', button.parentElement)?.value || button.dataset.format});
+    await renderTracker();
+    $(`[data-track-row="${key}"] input`)?.focus();
+  });
+  $$('[data-track-discard]').forEach(button => button.onclick = () => {
+    const key = button.dataset.trackDiscard;
+    tracker.drafts.delete(key);
+    tracker.extras = tracker.extras.filter(row => row.key !== key);
+    renderTracker();
+  });
+  $$('[data-track-delete]').forEach(button => button.onclick = async () => {
+    if (!await confirmBox('Delete this post?', 'This removes the tracker entry and its recorded metrics.', 'Delete')) return;
+    if (await act('posts.delete', {id:Number(button.dataset.trackDelete)}, 'Post deleted')) {
+      tracker.drafts.delete(button.dataset.trackDelete);
+      if (S.page === 'tracking') refresh();
+    }
+  });
+  $$('[data-track-row]').forEach(form => {
+    const {trackRow, post: id, platform, format, slot} = form.dataset;
+    form.oninput = () => tracker.drafts.set(trackRow, Object.fromEntries(new FormData(form)));
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (tracker.saving.has(trackRow)) return;
+      const fields = Object.fromEntries(new FormData(form));
+      if (!id && !Object.values(fields).some(value => value.trim() !== '')) return;
+      tracker.saving.add(trackRow);
+      $('button[type=submit]', form).textContent = 'Saving…';
+      $$('input,button', form).forEach(control => control.disabled = true);
+      const result = await act('posts.track', {...fields, id, date, platform_id:platform, type:format, slot}, 'Tracking saved');
+      tracker.saving.delete(trackRow);
+      if (result) {
+        tracker.drafts.delete(trackRow);
+        tracker.extras = tracker.extras.filter(row => row.key !== trackRow);
+      }
+      if (S.page === 'tracking') await refresh();
+    };
+  });
 }
 
 async function renderTracking() {
@@ -858,7 +1123,10 @@ function bindMonthly() {
   $$('[data-monthcheck]').forEach(e => e.onchange = async () => { if (!e.dataset.monthcheck) return; const r = await act('posts.toggle', { id: Number(e.dataset.monthcheck), done: e.checked }); if (!r) e.checked = !e.checked; else render(); });
   $$('[data-monthremove]').forEach(e => e.onclick = async () => { if (await act('monthly.remove', { id: Number(e.dataset.monthremove) }, 'Removed from the monthly list')) render(); });
 }
-function typeOptions(pid, sel) { return plat(pid).types.map(t => `<option ${t === sel ? 'selected' : ''}>${esc(t)}</option>`).join(''); }
+function typeOptions(pid, sel) {
+  const types = plat(pid).types;
+  return (sel && !types.includes(sel) ? [...types, sel] : types).map(t => `<option ${t === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+}
 function platformOptions(sel, includeInactive = false) { return S.platforms.filter(p => p.active || includeInactive || p.id === sel).map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join(''); }
 function openMonthlyAdd() {
   const first = activePlatforms()[0]?.id;
@@ -888,7 +1156,7 @@ async function openPlan() {
     const ids = $$('[data-slot]:checked', d).map(i => Number(i.dataset.slot));
     if (!ids.length) return toast('Pick at least one slot', { error: true });
     const r = await act('posts.generate', { month: monthKey(), slot_ids: ids, schedule: $('#days', d).value, from: $('#from', d).value, assignee_id: $('#assignall', d).value || null });
-    if (r) { d.close(); toast(`Added ${r.added} slots${r.skipped ? ` · ${r.skipped} duplicates skipped` : ''}${r.days_off ? ` · ${r.days_off} days off skipped` : ''}`); if (S.page !== 'tracking') go('tracking'); else render(); }
+    if (r) { d.close(); toast(`Added ${r.added} slots${r.skipped ? ` · ${r.skipped} duplicates skipped` : ''}${r.days_off ? ` · ${r.days_off} days off skipped` : ''}`); if (S.page !== 'planner') go('planner'); else render(); }
   };
 }
 
@@ -1013,10 +1281,12 @@ async function renderReports() {
 }
 
 /* ---------- 9. audience ---------- */
-function sparkline(points, color, w = 260, h = 64) {
+function sparkline(points, color, w = 260, h = 64, byDate = false) {
   if (points.length < 2) return `<svg viewBox="0 0 ${w} ${h}" class="chart" style="height:${h}px" aria-hidden="true"><line x1="0" y1="${h - 4}" x2="${w}" y2="${h - 4}" stroke="#22323b" stroke-dasharray="4 4"/></svg>`;
   const vals = points.map(p => p[1]), min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
-  const xy = points.map((p, i) => [i / (points.length - 1) * (w - 8) + 4, h - 6 - (p[1] - min) / span * (h - 14)]);
+  const start = byDate ? Date.parse(points[0][0]) : 0;
+  const duration = byDate ? Date.parse(points.at(-1)[0]) - start : points.length - 1;
+  const xy = points.map((p, i) => [(byDate ? Date.parse(p[0]) - start : i) / (duration || 1) * (w - 8) + 4, h - 6 - (p[1] - min) / span * (h - 14)]);
   const d = xy.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
   return `<svg viewBox="0 0 ${w} ${h}" class="chart" style="height:${h}px" role="img" aria-label="Trend from ${vals[0]} to ${vals[vals.length - 1]}">
     <path d="${d} L${xy[xy.length - 1][0]} ${h} L${xy[0][0]} ${h} Z" fill="${color}" opacity=".10"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
@@ -1265,7 +1535,7 @@ async function renderPublishedCalendar() {
   $$('[data-published-day]').forEach(button => button.onclick = () => showPublishedDay(button.dataset.publishedDay));
 }
 
-function socialCards(accounts, manage = false, configured = false) {
+function socialCards(accounts, manage = false, configured = false, chart = null) {
   return `<div class="platforms socialcards">${accounts.map(a => {
     const syncing = a.status === 'syncing';
     const status = !configured && manage ? 'Setup required' :
@@ -1277,7 +1547,7 @@ function socialCards(accounts, manage = false, configured = false) {
       <h3>${esc(a.name || '@' + a.handle)}</h3>
       <div class="big">${metricNumber(a.followers)}</div>
       <div class="muted small">${esc(a.metric)}${a.growth == null ? '' : ` · <span class="${a.growth >= 0 ? 'accent' : 'overdue'}">${a.growth >= 0 ? '+' : ''}${metricNumber(a.growth)}</span> over the last 30 days`}</div>
-      ${a.history.length >= 2 ? sparkline(a.history.map(day => [day.date, day.followers]), '#04e7d4') : ''}
+      ${chart ? chart(a) : a.history.length >= 2 ? sparkline(a.history.map(day => [day.date, day.followers]), '#04e7d4') : ''}
       ${secondary.length ? `<dl class="socialmetrics">${secondary.map(([label, value]) => `<div><dt>${label}</dt><dd>${metricNumber(value)}</dd></div>`).join('')}</dl>` : ''}
       <p class="muted small">${a.last_synced ? 'Captured ' + esc(a.last_synced) : 'No snapshot yet'} · ${status}</p>
       ${manage && a.error ? `<p class="overdue small">${esc(a.error)}</p>` : ''}
@@ -1309,10 +1579,7 @@ function socialPublishingSummary({accounts, planning}) {
 }
 
 function openSocialTracking(date, expand = false) {
-  S.current = new Date(date + 'T12:00:00');
-  S.current.setDate(1);
-  S.expanded = expand ? date : null;
-  go('tracking');
+  openTracker(date, expand ? 'day' : 'month');
 }
 
 async function renderSocials() {
@@ -1411,12 +1678,49 @@ async function renderSocials() {
   });
 }
 
+let audienceDays = 30;
+
+function audienceTimeline(accounts, days, end) {
+  const first = trackerShift(end, 1 - days);
+  const dates = [...new Set([first, ...accounts.flatMap(account => account.history.map(day => day.date)
+    .filter(date => date >= first && date <= end))])].sort();
+  const series = accounts.map(account => {
+    const snapshots = [...account.history].sort((a,b) => a.date.localeCompare(b.date));
+    let latest = null;
+    let next = 0;
+    return dates.map(date => {
+      const previous = next;
+      while (next < snapshots.length && snapshots[next].date <= date) latest = snapshots[next++].followers;
+      return {date, count:latest, recorded:next > previous};
+    });
+  });
+  return {
+    profiles: series.map(points => points.filter(point => point.recorded).map(({date, count}) => [date, count])),
+    combined: dates.flatMap((date, index) => {
+      const samples = series.map(points => points[index]);
+      return samples.some(point => point.recorded) && samples.every(point => point.count != null) ?
+        [[date, samples.reduce((sum, point) => sum + point.count, 0)]] : [];
+    }),
+  };
+}
+
+function audienceChart(points, color, height) {
+  if (points.length < 2) return '<p class="muted small">More snapshots are needed to chart this period.</p>';
+  const first = points[0], last = points.at(-1);
+  const delta = last[1] - first[1];
+  return `<div class="audience-chart">${sparkline(points, color, 720, height, true)}
+    <div class="row between muted small"><span>${pretty(first[0])}</span><strong class="${delta < 0 ? 'overdue' : 'accent'}">${delta > 0 ? '+' : ''}${metricNumber(delta)} in period</strong><span>${pretty(last[0])}</span></div></div>`;
+}
+
 async function renderAudience() {
+  const range = audienceDays;
   const data = await get('socials.list');
-  if (S.page !== 'audience') return;
+  if (S.page !== 'audience' || audienceDays !== range) return;
   const accounts = data.accounts;
   const known = accounts.filter(account => account.followers != null);
   const total = known.length ? known.reduce((sum, account) => sum + account.followers, 0) : null;
+  const trends = audienceTimeline(known, range, data.today);
+  const byId = new Map(known.map((account, index) => [account.id, trends.profiles[index]]));
   const pending = accounts.some(account => ['pending','syncing'].includes(account.status));
   const syncing = data.configured && pending;
   const canFetch = can('socials.manage') && data.configured && accounts.length;
@@ -1428,19 +1732,23 @@ async function renderAudience() {
       <button type="button" id="audience-profiles">Connected profiles →</button>
       ${canFetch ? `<button type="button" class="primary" id="audience-fetch" ${syncing ? 'disabled' : ''}>${syncing ? 'Fetching counts…' : 'Fetch audience counts'}</button>` : ''}
     </div></div>
-    <section class="section card"><div class="muted">Combined followers and subscribers</div>
-      <div class="big">${metricNumber(total)}</div>
+    <section class="section card audience-hero"><div class="row between"><div><div class="muted">Combined followers and subscribers</div>
+      <div class="big">${metricNumber(total)}</div></div><div class="company-segment" role="group" aria-label="Audience trend range">
+      ${[7,30].map(days => `<button data-audience-days="${days}" aria-pressed="${range === days}">${days}D</button>`).join('')}</div></div>
       <div class="muted small">${known.length} of ${accounts.length} connected profiles reporting · People may follow more than one platform.</div>
       ${accounts.length ? '' : '<p class="muted">Link profiles in Socials to fetch audience counts.</p>'}
       ${accounts.length && !data.configured ? '<p class="muted">Connect Apify in Socials to fetch audience counts.</p>' : ''}
+      ${known.length ? audienceChart(trends.combined, 'var(--teal)', 170) : ''}
     </section>
-    ${accounts.length ? `<section class="section"><h2>Growth by profile</h2>${socialCards(accounts)}</section>` : ''}
+    ${accounts.length ? `<section class="section"><h2>Growth by profile</h2>${socialCards(accounts, false, false, account =>
+      audienceChart(byId.get(account.id) || [], ({instagram:'#efa56b',x:'#76b6ff',youtube:'#ff7279'})[account.platform] || 'var(--teal)', 72))}</section>` : ''}
     ${accounts.some(account => account.error) ? `<p class="notice warn">${accounts.filter(account => account.error).map(account => esc(account.label + ': ' + account.error)).join(' · ')}</p>` : ''}
     <section class="section card"><h2>Snapshot history</h2>
       ${history.length ? `<div class="tablewrap"><table class="grid"><thead><tr><th scope="col">Date</th><th scope="col">Platform</th><th scope="col">Profile</th><th scope="col">Followers / subscribers</th></tr></thead>
         <tbody>${history.map(day => `<tr><td>${esc(customerDateLabel(day.date))}</td><td>${esc(day.label)}</td><td>@${esc(day.handle)}</td><td>${metricNumber(day.followers)}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="muted">Fetched counts will appear here after the first sync.</p>'}
     </section></div>`;
+  $$('[data-audience-days]').forEach(button => button.onclick = () => { audienceDays = Number(button.dataset.audienceDays); refresh(); });
   $('#audience-profiles').onclick = () => go('socials');
   const fetchButton = $('#audience-fetch');
   if (fetchButton) fetchButton.onclick = async () => {
@@ -1776,12 +2084,12 @@ document.addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('dialog[open]');
   if (typing) return;
   if (e.key === '/') { e.preventDefault(); $('#globalsearch').focus(); }
-  if ((e.key === 'n' || e.key === 'N') && can('content.create')) { e.preventDefault(); openPost(null, S.expanded); }
+  if ((e.key === 'n' || e.key === 'N') && can('content.create')) { e.preventDefault(); openPost(null, S.page === 'tracking' ? tracker.date : S.expanded); }
 });
 
 // Keep everyone in sync: refresh the current view every 60s when the tab is visible and idle
 setInterval(() => {
-  const newToday = localDate(new Date());
+  const newToday = workspaceDate();
   if (newToday !== today) today = newToday;
   if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && !S.busy && !$('.searchresults')
     && ['company', 'overview', 'tracking', 'socials', 'social-feed', 'audience'].includes(S.page) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
@@ -1817,13 +2125,15 @@ setInterval(async () => {
   try {
     const b = await get('boot');
     if (b.server_now) CLOCK_SKEW = Date.now() - new Date(b.server_now.replace(' ', 'T')).getTime();
+    workspaceTimezone = b.workspace.timezone;
+    today = workspaceDate();
     S.groupOrder = b.group_order || [];
     Object.assign(S, { me: b.me, platforms: b.platforms, team: b.team, statuses: b.statuses, undo: b.undo, workspace: b.workspace });
   } catch (e) {
     $('#view').innerHTML = `<div class="notice warn">Couldn't start the app: ${esc(e.message)}</div>`;
     return;
   }
-  $('#add').onclick = () => openPost(null, S.page === 'tracking' ? S.expanded : null);
+  $('#add').onclick = () => openPost(null, S.page === 'tracking' ? tracker.date : S.page === 'planner' ? S.expanded : null);
   $('#menutoggle').onclick = () => {
     const open = $('#sidebar').classList.toggle('open');
     $('#menutoggle').setAttribute('aria-expanded', String(open));

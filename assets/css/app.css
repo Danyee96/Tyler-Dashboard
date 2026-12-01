@@ -628,3 +628,50 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .social-performance-heading { margin-bottom: 16px; }
 .social-performance-heading .weeklabel { display: inline-block; }
 .social-planned-total { font-size: .65em; }
+
+.tracker-toolbar { margin-bottom: 12px; }
+.tracker-toolbar h2 { text-align: center; }
+.tracker-tools { margin-bottom: 18px; }
+.tracker-tools button { color: var(--teal); }
+.tracker-summary { gap: 12px 18px; margin-bottom: 16px; color: var(--muted); }
+.tracker-summary strong { color: var(--text); font-size: 18px; }
+.tracker-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.tracker-platform { min-width: 0; border-top: 2px solid var(--platform-color); }
+.tracker-platform h2 { color: var(--platform-color); }
+.tracker-scroll { overflow-x: auto; margin-top: 12px; }
+.tracker-fields { min-width: 475px; }
+.tracker-youtube .tracker-fields { min-width: 500px; }
+.tracker-entry { display: grid; grid-template-columns: 66px minmax(95px, 1.65fr) 78px minmax(70px, 1fr) 68px; gap: 6px; align-items: center; padding: 5px 0; }
+.tracker-youtube .tracker-entry { grid-template-columns: 66px minmax(95px, 1.65fr) 78px minmax(70px, 1fr) 60px 68px; }
+.tracker-entry input, .tracker-entry button, .tracker-add select { padding: 7px 6px; font-size: 12px; }
+.tracker-entry input { min-width: 0; }
+.tracker-entry .tracker-format, .tracker-labels { font-size: 12px; color: var(--muted); }
+.tracker-labels { font-weight: 650; }
+.tracker-link { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tracker-row-actions { gap: 2px; flex-wrap: nowrap; }
+.tracker-add { margin-top: 14px; }
+.tracker-add select { width: auto; }
+.tracker-month-scroll { overflow-x: auto; }
+.tracker-month { display: grid; grid-template-columns: repeat(7, minmax(90px, 1fr)) minmax(125px, 1.25fr); gap: 5px; min-width: 810px; }
+.tracker-weekday { padding: 10px 4px; color: var(--muted); text-align: center; font-size: 12px; }
+.tracker-cell { min-height: 112px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; font-size: 12px; background: var(--panel); }
+.tracker-cell strong { font-size: 15px; }
+.tracker-cell.outside { opacity: .65; }
+.tracker-cell.current { border-color: var(--teal); }
+.tracker-target { font-weight: 700; margin-top: 3px; }
+.tracker-week-total { background: var(--surface-raised); }
+.tracker-month-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-top: 12px; }
+.tracker-month-totals .socialmetrics { margin-bottom: 0; }
+.audience-hero .big { font-size: clamp(32px, 5vw, 52px); }
+.audience-chart { margin-top: 16px; }
+.audience-chart .chart { width: 100%; display: block; }
+@media (max-width: 1350px) { .tracker-cards { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .tracker-toolbar > .row { gap: 6px; }
+  .tracker-toolbar h2 { font-size: 14px; }
+  .tracker-entry:not(.tracker-labels) { grid-template-columns: repeat(3, minmax(0,1fr)); border-bottom: 1px solid var(--line); padding: 8px 0; }
+  .tracker-fields, .tracker-youtube .tracker-fields { min-width: 0; }
+  .tracker-labels { display: none; }
+  .tracker-format { grid-column: 1 / -1; }
+  .tracker-link { grid-column: span 2; }
+}

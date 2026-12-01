@@ -360,14 +360,15 @@ function social_dashboard_data(): array
     return array_map(function (array $a) use ($history) {
         $days = $history[$a['id']] ?? [];
         $latest = $days ? end($days) : db_one('SELECT * FROM social_snapshots WHERE account_id=? ORDER BY snapshot_date DESC LIMIT 1', [$a['id']]);
+        $audienceDays = array_values(array_filter($days, fn($day) => $day['followers'] !== null));
         $data = [
             'id'=>(int)$a['id'], 'platform'=>$a['platform'], 'label'=>SOCIAL_PLATFORMS[$a['platform']]['label'],
             'metric'=>SOCIAL_PLATFORMS[$a['platform']]['metric'], 'handle'=>$a['handle'], 'url'=>$a['profile_url'],
             'name'=>$a['display_name'], 'status'=>$a['sync_status'], 'last_synced'=>$a['last_synced'],
             'stale'=>$a['last_synced'] && strtotime($a['last_synced']) < time()-social_interval(),
             'error'=>$a['last_error'],
-            'growth'=>count($days) >= 2 ? (int)$latest['followers'] - (int)$days[0]['followers'] : null,
-            'history'=>array_map(fn($day)=>['date'=>$day['snapshot_date'], 'followers'=>(int)$day['followers']], $days),
+            'growth'=>isset($latest['followers']) && count($audienceDays) >= 2 ? (int)$latest['followers'] - (int)$audienceDays[0]['followers'] : null,
+            'history'=>array_map(fn($day)=>['date'=>$day['snapshot_date'], 'followers'=>(int)$day['followers']], $audienceDays),
         ];
         foreach (['followers', 'posts', 'likes', 'views'] as $metric) {
             $data[$metric] = isset($latest[$metric]) ? (int)$latest[$metric] : null;

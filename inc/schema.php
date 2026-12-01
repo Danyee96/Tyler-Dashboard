@@ -8,7 +8,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/social.php';
 require_once __DIR__ . '/customers.php';
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 /** Upgrades an existing install in place (run automatically on first request after an update). */
 function migrate(): void
@@ -33,6 +33,15 @@ function migrate(): void
     if ($v < 5) db()->exec(social_feed_schema($d === 'sqlite'));
     db()->exec(social_preview_schema($d === 'sqlite'));
     foreach (customer_schema($d === 'sqlite') as $sql) db()->exec($sql);
+    if ($v < 9) {
+        try {
+            db()->exec('ALTER TABLE posts ADD COLUMN tracking_metrics TEXT NULL');
+        } catch (PDOException $e) {
+            // Another request may have completed the same schema upgrade.
+            if (!in_array((string)$e->getCode(), ['42S21', 'HY000'], true)) throw $e;
+            db()->query('SELECT tracking_metrics FROM posts WHERE 1=0');
+        }
+    }
     db_tx(function () use ($v) {
         $changed = db_exec("UPDATE settings SET svalue=? WHERE skey='schema_version' AND svalue=?",
             [(string)SCHEMA_VERSION, (string)$v]);
@@ -41,7 +50,7 @@ function migrate(): void
             $changed = 1;
         }
         if (!$changed) return;
-        foreach (['customers.view', 'customers.manage'] as $permission) {
+        foreach ($v < 8 ? ['customers.view', 'customers.manage'] : [] as $permission) {
             db_exec("INSERT INTO role_permissions (role_id, permission) SELECT id, ? FROM roles WHERE slug='admin'", [$permission]);
         }
         if ($v < 4) {
@@ -126,6 +135,7 @@ function schema_sql(string $driver): array
             owner_text VARCHAR(120) NOT NULL DEFAULT '',
             link VARCHAR(500) NOT NULL DEFAULT '',
             notes $text NULL,
+            tracking_metrics TEXT NULL,
             monthly_item_id $int NULL,
             created_by $int NULL,
             created_at DATETIME NOT NULL,

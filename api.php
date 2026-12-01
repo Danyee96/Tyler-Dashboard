@@ -72,7 +72,7 @@ function platform_get(int $id): array
     return platform_row($p);
 }
 
-const POST_COLS = 'p.id, p.title, p.post_date, p.post_time, p.platform_id, p.type, p.status, p.done, p.done_at, p.done_by, p.assignee_id, p.owner_text, p.link, p.notes, p.monthly_item_id, p.created_by, p.created_at, p.updated_at';
+const POST_COLS = 'p.id, p.title, p.post_date, p.post_time, p.platform_id, p.type, p.status, p.done, p.done_at, p.done_by, p.assignee_id, p.owner_text, p.link, p.notes, p.monthly_item_id, p.created_by, p.created_at, p.updated_at, p.tracking_metrics';
 
 function post_row(array $p): array
 {
@@ -84,6 +84,7 @@ function post_row(array $p): array
         'link' => $p['link'], 'notes' => (string)$p['notes'], 'monthly_item_id' => $p['monthly_item_id'] !== null ? (int)$p['monthly_item_id'] : null,
         'created_by' => $p['created_by'] !== null ? (int)$p['created_by'] : null, 'created_at' => $p['created_at'], 'updated_at' => $p['updated_at'],
         'comments' => (int)($p['comment_count'] ?? 0),
+        'tracking' => json_decode($p['tracking_metrics'] ?? '', true) ?: [],
     ];
 }
 
@@ -193,7 +194,7 @@ $routes['boot'] = function () {
         'platforms' => platforms_all(),
         'team' => team_list(),
         'statuses' => STATUSES,
-        'workspace' => ['name' => setting('workspace_name', 'TA Toolkit'), 'tagline' => setting('tagline', 'Social Command')],
+        'workspace' => ['name' => setting('workspace_name', 'TA Toolkit'), 'tagline' => setting('tagline', 'Social Command'), 'timezone' => date_default_timezone_get()],
         'undo' => undo_info(),
         'version' => APP_VERSION,
         'server_now' => now(),
@@ -494,6 +495,54 @@ $routes['posts.delete'] = function () {
     });
     log_activity('post.delete', 'post', $p['id'], $label);
     return ['undo' => undo_info()];
+};
+
+function tracking_counts(array $values): array
+{
+    $counts = [];
+    foreach (['views', 'clicks', 'slot'] as $key) {
+        $raw = $values[$key] ?? '';
+        if ($raw === '') continue;
+        $count = filter_var($raw, FILTER_VALIDATE_INT, ['options'=>['min_range'=>$key === 'slot' ? 1 : 0, 'max_range'=>$key === 'slot' ? 6 : 999999999999]]);
+        if ($count === false) fail('Enter a whole number from 0 to 999,999,999,999.');
+        $counts[$key] = $count;
+    }
+    return $counts;
+}
+
+$routes['posts.track'] = function () {
+    require_write();
+    need('content.view');
+    $id = int_in('id');
+    $old = $id ? post_get($id) : null;
+    if ($old && !can_edit_post($old)) fail('You can only edit posts you created or are assigned to.', 403);
+    if (!$old) need('content.create');
+
+    $date = $old['date'] ?? (string)in('date');
+    if (!valid_date($date)) fail('Choose a valid date.');
+    $platform = platform_get($old['platform_id'] ?? (int)in('platform_id'));
+    $type = $old['type'] ?? (str_in('type', 120) ?: ($platform['types'][0] ?? 'Post'));
+    $link = str_in('link', 500);
+    if (!valid_link($link)) fail('Enter a valid public URL starting with https:// or http://.');
+    $counts = tracking_counts(['views'=>in('views'), 'clicks'=>in('clicks'), 'slot'=>$old['tracking']['slot'] ?? in('slot')]);
+    if (strcasecmp($platform['name'], 'YouTube') !== 0 || stripos($type, 'Long form') !== 0) unset($counts['clicks']);
+
+    $data = ['title'=>str_in('title', 255), 'link'=>$link, 'tracking_metrics'=>json_encode($counts), 'updated_at'=>now()];
+    if (can('content.complete') && $link !== ($old['link'] ?? '')) {
+        if ($link !== '' && empty($old['done'])) {
+            $data += ['status'=>'published', 'done'=>1, 'done_at'=>now(), 'done_by'=>myid()];
+        } elseif ($link === '' && !empty($old['done'])) {
+            $data += ['status'=>'planned', 'done'=>0, 'done_at'=>null, 'done_by'=>null];
+        }
+    }
+    if ($old) {
+        db_update('posts', $data, 'id = ?', [$id]);
+    } else {
+        $id = db_insert('posts', $data + ['post_date'=>$date, 'platform_id'=>$platform['id'], 'type'=>$type,
+            'created_by'=>myid(), 'created_at'=>now()]);
+    }
+    log_activity($old ? 'post.update' : 'post.create', 'post', $id, 'Saved tracking for ' . $platform['name'] . ' on ' . $date);
+    return ['post'=>post_get($id)];
 };
 
 $routes['posts.duplicate'] = function () {
@@ -1382,7 +1431,7 @@ $routes['backup.export'] = function () {
     $emails = array_column(db_all('SELECT id, email FROM users'), 'email', 'id');
     $posts = array_map(fn($p) => ['id' => $p['id'], 'date' => $p['date'], 'time' => $p['time'], 'platform' => $pl[$p['platform_id']] ?? '', 'type' => $p['type'],
         'title' => $p['title'], 'status' => $p['status'], 'done' => $p['done'], 'done_at' => $p['done_at'], 'assignee' => $emails[$p['assignee_id']] ?? '',
-        'owner' => $p['owner'], 'link' => $p['link'], 'notes' => $p['notes'], 'monthly_item_id' => $p['monthly_item_id']], posts_where('1=1', []));
+        'owner' => $p['owner'], 'link' => $p['link'], 'notes' => $p['notes'], 'tracking' => $p['tracking'], 'monthly_item_id' => $p['monthly_item_id']], posts_where('1=1', []));
     $monthly = array_map(fn($i) => ['id' => (int)$i['id'], 'month' => $i['month'], 'platform' => $pl[$i['platform_id']] ?? '', 'type' => $i['type'], 'title' => $i['title'],
         'post_id' => $i['post_id'] !== null ? (int)$i['post_id'] : null, 'draft' => $i['draft'] ? json_decode($i['draft'], true) : null], db_all('SELECT * FROM monthly_items ORDER BY month, sort, id'));
     $metrics = metrics_summary();
@@ -1407,10 +1456,10 @@ $routes['backup.csv'] = function () {
     [$a, $b] = month_bounds($m);
     $pl = array_column(platforms_all(), 'name', 'id');
     $names = array_column(db_all('SELECT id, name FROM users'), 'name', 'id');
-    $rows = [['Date', 'Time', 'Platform', 'Content type', 'Title', 'Status', 'Published', 'Published at', 'Assignee', 'Owner', 'Link', 'Notes']];
+    $rows = [['Date', 'Time', 'Platform', 'Content type', 'Title', 'Status', 'Published', 'Published at', 'Assignee', 'Owner', 'Link', 'Notes', '24h views', 'Long-form clicks']];
     foreach (posts_where('p.post_date BETWEEN ? AND ?', [$a, $b]) as $p) {
         $rows[] = [$p['date'], $p['time'], $pl[$p['platform_id']] ?? '', $p['type'], $p['title'], STATUSES[$p['status']] ?? $p['status'], $p['done'] ? 'Yes' : 'No',
-            $p['done_at'] ?? '', $names[$p['assignee_id']] ?? '', $p['owner'], $p['link'], $p['notes']];
+            $p['done_at'] ?? '', $names[$p['assignee_id']] ?? '', $p['owner'], $p['link'], $p['notes'], $p['tracking']['views'] ?? '', $p['tracking']['clicks'] ?? ''];
     }
     return ['rows' => $rows];
 };
@@ -1482,6 +1531,7 @@ $routes['backup.import'] = function () {
                 'status' => isset(STATUSES[$p['status'] ?? '']) ? $p['status'] : ($done ? 'published' : 'planned'), 'done' => $done ? 1 : 0,
                 'done_at' => $done ? ($p['done_at'] ?? now()) : null, 'assignee_id' => $assignee, 'owner_text' => mb_substr($owner, 0, 120),
                 'link' => valid_link($link) ? mb_substr($link, 0, 500) : '', 'notes' => mb_substr((string)($p['notes'] ?? ''), 0, 5000),
+                'tracking_metrics' => json_encode(tracking_counts(is_array($p['tracking'] ?? null) ? $p['tracking'] : [])),
                 'created_by' => myid(), 'created_at' => now(), 'updated_at' => now(),
             ]);
             if (isset($p['id'])) $idmap[(string)$p['id']] = $newId;
