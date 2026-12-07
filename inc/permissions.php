@@ -25,6 +25,10 @@ const PERMISSIONS = [
         'customers.view'   => 'View customer analytics and records',
         'customers.manage' => 'Import customer CSVs and manage campaign dates',
     ],
+    'Creator Marketing' => [
+        'creators.view' => 'View creators, promotions and finances',
+        'creators.manage' => 'Manage creators, promotions and finances',
+    ],
     'Audience' => [
         'metrics.view'     => 'View audience counts and growth',
         'metrics.update'   => 'Update audience counts',

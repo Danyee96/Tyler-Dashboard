@@ -373,13 +373,158 @@ $routes['overview'] = function () {
     ];
 };
 
+/* ===== creator marketing ===== */
+
+$routes['creators.list'] = function () {
+    if (!can('creators.view') && !can('creators.manage')) fail('No access.', 403);
+    $creators = [];
+    foreach (db_all('SELECT * FROM creators ORDER BY name, id') as $row) {
+        $creators[$row['id']] = $row + ['posts'=>[], 'months'=>[]];
+    }
+    foreach (db_all('SELECT * FROM creator_promotions ORDER BY post_date DESC, id DESC') as $row) {
+        $creators[$row['creator_id']]['posts'][] = $row;
+    }
+    foreach (db_all('SELECT * FROM creator_finances ORDER BY month DESC') as $row) {
+        $creators[$row['creator_id']]['months'][] = $row;
+    }
+    return ['creators'=>array_values($creators)];
+};
+
+$routes['creators.save'] = function () {
+    require_write();
+    need('creators.manage');
+    $id = int_in('id');
+    if ($id && !db_val('SELECT id FROM creators WHERE id=?', [$id])) fail('Creator not found.', 404);
+    $name = str_in('name', 120);
+    $platform = str_in('platform', 120);
+    $photo = str_in('photo', 1000);
+    $status = (string)in('status', 'Pending');
+    if (!$name || !$platform) fail('Enter a creator name and platform.');
+    if (!valid_link($photo)) fail('Enter a valid photo URL.');
+    if (!in_array($status, ['Active', 'Inactive', 'Pending'], true)) fail('Choose a valid creator status.');
+    $data = compact('name', 'platform', 'photo', 'status');
+    if ($id) db_update('creators', $data, 'id=?', [$id]);
+    else $id = db_insert('creators', $data);
+    log_activity('creator.save', 'creator', $id, 'Saved creator ' . $name);
+    return ['id'=>$id];
+};
+
+$routes['creators.status'] = function () {
+    require_write();
+    need('creators.manage');
+    $id = (int)in('id');
+    $status = (string)in('status');
+    if (!in_array($status, ['Active', 'Inactive', 'Pending'], true)) fail('Choose a valid creator status.');
+    if (!db_val('SELECT id FROM creators WHERE id=?', [$id])) fail('Creator not found.', 404);
+    db_update('creators', ['status'=>$status], 'id=?', [$id]);
+    log_activity('creator.status', 'creator', $id, 'Set creator status to ' . $status);
+    return [];
+};
+
+function creator_number(string $key, bool $money = false): int
+{
+    $value = trim((string)in($key, '0'));
+    $pattern = $money ? '/^([0-9]{1,9})(?:\.([0-9]{1,2}))?$/' : '/^[0-9]{1,12}$/';
+    if (!preg_match($pattern, $value, $parts)) {
+        fail($money ? 'Enter a valid non-negative USD amount with up to two decimal places.' : 'Enter a valid non-negative whole number.');
+    }
+    return $money ? (int)$parts[1] * 100 + (int)str_pad($parts[2] ?? '', 2, '0') : (int)$value;
+}
+
+$routes['creators.record'] = function () {
+    require_write();
+    need('creators.manage');
+    $creator = (int)in('creator_id');
+    if (!db_val('SELECT id FROM creators WHERE id=?', [$creator])) fail('Creator not found.', 404);
+    $kind = (string)in('kind');
+    $table = match ($kind) {
+        'content' => 'creator_promotions',
+        'finances' => 'creator_finances',
+        default => fail('Choose a valid record type.'),
+    };
+    $id = int_in('id');
+    if ($id && !db_val("SELECT id FROM $table WHERE id=? AND creator_id=?", [$id, $creator])) fail('Record not found.', 404);
+    if (in('remove')) {
+        if (!$id) fail('Choose a record.');
+        db_exec("DELETE FROM $table WHERE id=? AND creator_id=?", [$id, $creator]);
+        log_activity('creator.record_remove', 'creator', $creator, 'Removed a creator ' . ($kind === 'content' ? 'promotion' : 'finance record'));
+        return [];
+    }
+    if ($kind === 'content') {
+        $date = (string)in('post_date');
+        $type = str_in('type', 60);
+        $link = str_in('link', 1000);
+        if (!valid_date($date) || $type === '') fail('Choose a post date and content type.');
+        if (!valid_link($link)) fail('Enter an HTTPS or HTTP post link.');
+        $data = ['post_date'=>$date, 'type'=>$type, 'link'=>$link, 'views'=>creator_number('views'),
+            'stamp'=>str_in('stamp', 20), 'grade'=>str_in('grade', 12), 'notes'=>str_in('notes', 240)];
+    } else {
+        $month = (string)in('month');
+        $date = (string)in('report_date');
+        if (!valid_month($month)) fail('Choose a valid month.');
+        if ($date !== '' && (!valid_date($date) || substr($date, 0, 7) !== $month)) fail('The reporting date must be within the selected month.');
+        $data = ['month'=>$month, 'report_date'=>$date ?: null, 'sales'=>creator_number('sales')];
+        foreach (['revenue', 'retainer', 'commission', 'costs'] as $key) $data[$key] = creator_number($key, true);
+    }
+    try {
+        if ($id) db_update($table, $data, 'id=? AND creator_id=?', [$id, $creator]);
+        else $id = db_insert($table, $data + ['creator_id'=>$creator]);
+    } catch (PDOException $error) {
+        if ($kind === 'finances' && (string)$error->getCode() === '23000' &&
+            db_val('SELECT id FROM creator_finances WHERE creator_id=? AND month=?', [$creator, $data['month']])) {
+            fail('This month is already logged. Edit its existing row.', 409);
+        }
+        throw $error;
+    }
+    log_activity('creator.record_save', 'creator', $creator, 'Saved a creator ' . ($kind === 'content' ? 'promotion' : 'finance record'));
+    return ['id'=>$id];
+};
+
 /* ===== posts ===== */
 
 $routes['posts.list'] = function () {
     need('content.view');
     $from = (string)in('from'); $to = (string)in('to');
     if (!valid_date($from) || !valid_date($to)) fail('Bad date range.');
-    return ['posts' => posts_where('p.post_date BETWEEN ? AND ?', [$from, $to]), 'days_off' => days_off_between($from, $to), 'undo' => undo_info()];
+    $targets = [];
+    if (in('tracking')) {
+        $prefix = 'tracking_target:';
+        $until = (new DateTimeImmutable($to))->modify('+1 day')->format('Y-m-d');
+        foreach (db_all('SELECT skey, svalue FROM settings WHERE skey >= ? AND skey < ?', [$prefix . $from, $prefix . $until]) as $row) {
+            $targets[substr($row['skey'], strlen($prefix))] = (int)$row['svalue'];
+        }
+    }
+    return ['posts' => posts_where('p.post_date BETWEEN ? AND ?', [$from, $to]), 'days_off' => days_off_between($from, $to),
+        'undo' => undo_info(), 'targets' => (object)$targets];
+};
+
+$routes['posts.target'] = function () {
+    require_write();
+    need('content.generate');
+    $date = (string)in('date');
+    if (!valid_date($date)) fail('Choose a valid date.');
+    $platform = platform_get((int)in('platform_id'));
+    $formats = match (strtolower($platform['name'])) {
+        'youtube' => ['Long form', 'Short'],
+        'instagram' => ['Reel'],
+        'x', 'twitter' => ['Post'],
+        'tiktok' => ['Video'],
+        default => [],
+    };
+    $format = (string)in('format');
+    if (!in_array($format, $formats, true)) fail('Choose a supported format.');
+    $raw = in('target');
+    $key = 'tracking_target:' . $date . ':' . $platform['id'] . ':' . $format;
+    if ($raw === null) {
+        db_exec('DELETE FROM settings WHERE skey=?', [$key]);
+    } else {
+        $target = filter_var($raw, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0, 'max_range'=>50]]);
+        if ($target === false) fail('Enter a target from 0 to 50.');
+        $upsert = db_driver() === 'sqlite' ? 'ON CONFLICT(skey) DO UPDATE SET svalue=excluded.svalue'
+            : 'ON DUPLICATE KEY UPDATE svalue=VALUES(svalue)';
+        db_exec("INSERT INTO settings (skey, svalue) VALUES (?, ?) $upsert", [$key, (string)$target]);
+    }
+    return [];
 };
 
 $routes['posts.search'] = function () {
@@ -503,7 +648,7 @@ function tracking_counts(array $values): array
     foreach (['views', 'clicks', 'slot'] as $key) {
         $raw = $values[$key] ?? '';
         if ($raw === '') continue;
-        $count = filter_var($raw, FILTER_VALIDATE_INT, ['options'=>['min_range'=>$key === 'slot' ? 1 : 0, 'max_range'=>$key === 'slot' ? 6 : 999999999999]]);
+        $count = filter_var($raw, FILTER_VALIDATE_INT, ['options'=>['min_range'=>$key === 'slot' ? 1 : 0, 'max_range'=>$key === 'slot' ? 50 : 999999999999]]);
         if ($count === false) fail('Enter a whole number from 0 to 999,999,999,999.');
         $counts[$key] = $count;
     }

@@ -8,7 +8,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/social.php';
 require_once __DIR__ . '/customers.php';
 
-const SCHEMA_VERSION = 9;
+require_once __DIR__ . '/creators.php';
+
+const SCHEMA_VERSION = 10;
 
 /** Upgrades an existing install in place (run automatically on first request after an update). */
 function migrate(): void
@@ -42,6 +44,7 @@ function migrate(): void
             db()->query('SELECT tracking_metrics FROM posts WHERE 1=0');
         }
     }
+    foreach (creator_schema($d === 'sqlite') as $sql) db()->exec($sql);
     db_tx(function () use ($v) {
         $changed = db_exec("UPDATE settings SET svalue=? WHERE skey='schema_version' AND svalue=?",
             [(string)SCHEMA_VERSION, (string)$v]);
@@ -50,6 +53,11 @@ function migrate(): void
             $changed = 1;
         }
         if (!$changed) return;
+        if ($v < 10) {
+            foreach (['creators.view', 'creators.manage'] as $permission) {
+                db_exec("INSERT INTO role_permissions (role_id, permission) SELECT id, ? FROM roles WHERE slug='admin'", [$permission]);
+            }
+        }
         foreach ($v < 8 ? ['customers.view', 'customers.manage'] : [] as $permission) {
             db_exec("INSERT INTO role_permissions (role_id, permission) SELECT id, ? FROM roles WHERE slug='admin'", [$permission]);
         }
@@ -78,6 +86,7 @@ function schema_sql(string $driver): array
 
     return [
         ...customer_schema($driver === 'sqlite'),
+        ...creator_schema($driver === 'sqlite'),
         "CREATE TABLE roles (
             id $id,
             slug VARCHAR(50) NOT NULL UNIQUE,
