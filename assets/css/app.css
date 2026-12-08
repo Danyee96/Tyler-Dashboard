@@ -645,7 +645,7 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .tracker-fields { min-width: 0; margin-top: 12px; }
 .tracker-entry { display: grid; grid-template-columns: minmax(42px, .7fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 74px; gap: 6px; align-items: center; padding: 5px 0; }
 .tracker-youtube .tracker-entry { grid-template-columns: minmax(42px, .7fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(42px, .7fr) 74px; }
-.tracker-entry input, .tracker-entry button, .tracker-add select { padding: 7px 6px; font-size: 12px; }
+.tracker-entry input, .tracker-entry select, .tracker-entry button, .tracker-add select { padding: 7px 6px; font-size: 12px; }
 .tracker-entry input { min-width: 0; }
 .tracker-entry .tracker-format, .tracker-labels { font-size: 12px; color: var(--muted); }
 .tracker-labels { font-weight: 650; }

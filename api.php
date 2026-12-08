@@ -667,12 +667,21 @@ $routes['posts.track'] = function () {
     if (!valid_date($date)) fail('Choose a valid date.');
     $platform = platform_get($old['platform_id'] ?? (int)in('platform_id'));
     $type = $old['type'] ?? (str_in('type', 120) ?: ($platform['types'][0] ?? 'Post'));
+    $igFormat = in('ig_format');
+    if ($igFormat !== null) {
+        if (strcasecmp($platform['name'], 'Instagram') !== 0 || !in_array($igFormat, ['Reel', 'Post'], true)) {
+            fail('Choose Reel or Post for Instagram.');
+        }
+        $oldFormat = stripos($old['type'] ?? '', 'Reel') === 0 ? 'Reel' : 'Post';
+        if (!$old || $oldFormat !== $igFormat) $type = $igFormat;
+    }
     $link = str_in('link', 500);
     if (!valid_link($link)) fail('Enter a valid public URL starting with https:// or http://.');
     $counts = tracking_counts(['views'=>in('views'), 'clicks'=>in('clicks'), 'slot'=>$old['tracking']['slot'] ?? in('slot')]);
     if (strcasecmp($platform['name'], 'YouTube') !== 0 || stripos($type, 'Long form') !== 0) unset($counts['clicks']);
 
     $data = ['title'=>str_in('title', 255), 'link'=>$link, 'tracking_metrics'=>json_encode($counts), 'updated_at'=>now()];
+    if ($igFormat !== null) $data['type'] = $type;
     if (can('content.complete') && $link !== ($old['link'] ?? '')) {
         if ($link !== '' && empty($old['done'])) {
             $data += ['status'=>'published', 'done'=>1, 'done_at'=>now(), 'done_by'=>myid()];

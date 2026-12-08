@@ -1017,6 +1017,8 @@ const trackerWeekday = day => trackerDate(day).getUTCDay() % 6 !== 0;
 const trackerTarget = (targets, date, platform, format, standard) =>
   targets[`${date}:${platform.id}:${format}`] ?? (trackerWeekday(date) ? standard : 0);
 
+const trackerSlotFormat = (post, platform) => trackerKind(platform) === 'instagram' ? 'Reel' : trackerFormat(post, platform);
+
 function trackerProgress(posts, platforms, date, targets) {
   const missing = [];
   let target = 0;
@@ -1026,7 +1028,7 @@ function trackerProgress(posts, platforms, date, targets) {
     for (const [format, standard] of trackerTargets[trackerKind(platform)] || []) {
       const quota = trackerTarget(targets, date, platform, format, standard);
       target += quota;
-      gap += Math.max(0, quota - own.filter(post => trackerFormat(post, platform) === format).length);
+      gap += Math.max(0, quota - own.filter(post => trackerSlotFormat(post, platform) === format).length);
     }
     if (gap) missing.push([platform.name, gap]);
   }
@@ -1040,8 +1042,11 @@ function trackerRow(post, platform, format, key, label, slot = '') {
   const saving = tracker.saving.has(String(key));
   const fields = tracker.drafts.get(String(key)) || {link:post.link, title:post.title, views:post.tracking?.views, clicks:post.tracking?.clicks};
   const input = (name, text, type, attrs = '') => `<input name="${name}" aria-label="${esc(label + ' ' + text)}" placeholder="${text}" type="${type}" value="${esc(fields[name])}" ${attrs} ${saving ? 'disabled' : editable ? '' : 'readonly'}>`;
+  const instagram = trackerKind(platform) === 'instagram';
+  const igFormat = fields.ig_format ?? (!saved || /^reel/i.test(post.type) ? 'Reel' : 'Post');
   return `<form class="tracker-entry" data-track-row="${esc(key)}" data-post="${post.id || ''}" data-platform="${platform.id}" data-format="${esc(format)}" data-slot="${slot}">
-    <span class="tracker-format">${esc(label)}</span>
+    <span class="tracker-format">${instagram ? `<select name="ig_format" aria-label="${esc(label)} Instagram format" ${!editable || saving ? 'disabled' : ''}>
+      ${['Reel','Post'].map(value => `<option ${igFormat === value ? 'selected' : ''}>${value}</option>`).join('')}</select>` : esc(label)}</span>
     <div class="tracker-link">${input('link','Link','url','maxlength="500"')}${trackerLink(post.link) ? `<a href="${esc(post.link)}" target="_blank" rel="noopener noreferrer" aria-label="Open saved post">↗</a>` : ''}</div>
     ${input('views','24h views','number','min="0" max="999999999999" step="1"')}
     ${input('title','Topic','text','maxlength="255"')}
@@ -1087,8 +1092,8 @@ function trackerDaily(date, posts, platforms, off, undo, targets) {
     const filled = youtube ? Math.min(posted, target) : trackerProgress(own, [platform], date, targets).filled;
     const remaining = [...own];
     const slots = !off ? effective.flatMap(([format, amount]) => Array.from({length:amount}, (_, index) => {
-      let found = remaining.findIndex(post => trackerFormat(post, platform) === format && post.tracking?.slot === index + 1);
-      if (found < 0) found = remaining.findIndex(post => trackerFormat(post, platform) === format && (post.tracking?.slot == null || post.tracking.slot > amount));
+      let found = remaining.findIndex(post => trackerSlotFormat(post, platform) === format && post.tracking?.slot === index + 1);
+      if (found < 0) found = remaining.findIndex(post => trackerSlotFormat(post, platform) === format && (post.tracking?.slot == null || post.tracking.slot > amount));
       const post = found >= 0 ? remaining.splice(found, 1)[0] : {};
       return trackerRow(post, platform, format, post.id ?? `${date}-${platform.id}-${format}-${index}`, amount > 1 ? `${format} ${index + 1}` : format, index + 1);
     })) : [];
@@ -1261,10 +1266,10 @@ async function renderTracker() {
       event.preventDefault();
       if (tracker.saving.has(trackRow)) return;
       const fields = Object.fromEntries(new FormData(form));
-      if (!id && !Object.values(fields).some(value => value.trim() !== '')) return;
+      if (!id && !Object.entries(fields).some(([key,value]) => key === 'ig_format' ? value === 'Post' : value.trim() !== '')) return;
       tracker.saving.add(trackRow);
       $('button[type=submit]', form).textContent = 'Saving…';
-      $$('input,button', form).forEach(control => control.disabled = true);
+      $$('input,select,button', form).forEach(control => control.disabled = true);
       const result = await act('posts.track', {...fields, id, date, platform_id:platform, type:format, slot}, 'Tracking saved');
       tracker.saving.delete(trackRow);
       if (result) {
