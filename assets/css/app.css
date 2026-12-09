@@ -632,15 +632,21 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .social-performance-heading .weeklabel { display: inline-block; }
 .social-planned-total { font-size: .65em; }
 
+.tracker-controls { padding: 14px 16px; margin-bottom: 16px; }
 .tracker-toolbar { margin-bottom: 12px; }
 .tracker-toolbar h2 { text-align: center; }
-.tracker-tools { margin-bottom: 18px; }
-.tracker-tools button { color: var(--teal); }
+.tracker-tools { border-top: 1px solid var(--line); padding-top: 12px; }
+.tracker-filter { display: flex; align-items: center; gap: 8px; margin: 0; }
+.tracker-filter input, .tracker-filter select { width: auto; max-width: 100%; padding: 7px 9px; }
+.tracker-options { position: relative; }
+.tracker-options summary { cursor: pointer; padding: 8px; color: var(--muted); }
+.tracker-option-list { position: absolute; z-index: 3; right: 0; top: 100%; min-width: max-content; padding: 8px; display: grid; gap: 5px; box-shadow: 0 8px 24px #0005; }
+.tracker-option-list button { text-align: left; }
 .tracker-summary { gap: 12px 18px; margin-bottom: 16px; color: var(--muted); }
 .tracker-summary strong { color: var(--text); font-size: 18px; }
-.tracker-cards { display: flex; gap: 16px; align-items: start; overflow-x: auto; padding-bottom: 10px; scroll-snap-type: x proximity; }
-.tracker-platform { flex: 0 0 420px; min-width: 420px; border-top: 2px solid var(--platform-color); scroll-snap-align: start; }
-.tracker-youtube { flex-basis: 520px; min-width: 520px; }
+.tracker-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 16px; align-items: start; }
+.tracker-platform { min-width: 0; border-top: 2px solid var(--platform-color); }
+.tracker-platform td:last-child { overflow-wrap: anywhere; }
 .tracker-platform h2 { color: var(--platform-color); }
 .tracker-fields { min-width: 0; margin-top: 12px; }
 .tracker-entry { display: grid; grid-template-columns: minmax(42px, .7fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 74px; gap: 6px; align-items: center; padding: 5px 0; }
@@ -650,6 +656,8 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .tracker-entry .tracker-format, .tracker-labels { font-size: 12px; color: var(--muted); }
 .tracker-labels { font-weight: 650; }
 .tracker-link { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tracker-field { margin: 0; min-width: 0; }
+.tracker-field > span { display: none; }
 .tracker-row-actions { gap: 2px; flex-wrap: nowrap; }
 .tracker-add { margin-top: 14px; }
 .tracker-add select { width: auto; }
@@ -670,11 +678,19 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 @media (max-width: 640px) {
   .tracker-toolbar > .row { gap: 6px; }
   .tracker-toolbar h2 { font-size: 14px; }
-  .tracker-platform, .tracker-youtube { flex-basis: 88vw; min-width: 88vw; }
+  .tracker-controls { padding: 12px; }
+  .tracker-period { width: 100%; }
+  .tracker-tools > .row:first-child { width: 100%; }
+  .tracker-filter { flex: 1 1 120px; flex-direction: column; align-items: stretch; gap: 4px; }
+  .tracker-filter input, .tracker-filter select { width: 100%; min-width: 0; }
+  .tracker-field > span { display: block; margin-bottom: 4px; }
+  .tracker-entry input, .tracker-entry select { font-size: 16px; }
   .tracker-entry:not(.tracker-labels) { grid-template-columns: repeat(3, minmax(0,1fr)); border-bottom: 1px solid var(--line); padding: 8px 0; }
   .tracker-labels { display: none; }
   .tracker-format { grid-column: 1 / -1; }
-  .tracker-link { grid-column: span 2; }
+  .tracker-link { grid-column: 1 / -1; }
+  .tracker-format select { width: auto; }
+  .tracker-row-actions { justify-self: end; }
 }
 
 .creator-filters { margin-bottom: 14px; }
@@ -693,10 +709,41 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .creator-stats div { min-width: 0; padding: 8px; background: var(--surface); border-radius: 8px; overflow-wrap: anywhere; }
 .creator-stats dt { color: var(--muted); font-size: 12px; }
 .creator-stats dd { margin: 3px 0 0; font-weight: 700; }
-.creator-lane { display: flex; align-items: start; gap: 16px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 10px; }
-.creator-portal { flex: 0 0 min(800px, 100%); min-width: 0; scroll-snap-align: start; }
+.creator-lane { display: grid; gap: 16px; }
+.creator-portal { min-width: 0; }
 .creator-toggle { margin-bottom: 18px; }
 .creator-portal .tablewrap { margin-top: 12px; }
 .creator-portal td { white-space: nowrap; }
 .creator-portal details p { max-width: 220px; white-space: normal; overflow-wrap: anywhere; }
 .creator-notes { grid-column: 1 / -1; }
+
+.tracker-week-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.tracker-week-card { min-width: 0; }
+.tracker-week-card section { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.tracker-week-card ul { padding: 0; margin: 0; list-style: none; }
+.tracker-week-card li { margin-top: 8px; overflow-wrap: anywhere; }
+.tracker-week-card li span { display: block; margin-top: 3px; }
+
+@media (max-width: 640px) {
+  .customer-toolbar > .row:last-child { width: 100%; }
+  .customer-toolbar > .row:last-child button { flex: 1; }
+  .customer-records .tablewrap { margin-inline: -4px; }
+  .tracker-month-scroll { padding-bottom: 8px; }
+  .tracker-options .tracker-option-list { right: auto; left: 0; }
+}
+
+@media (max-width: 720px) {
+  .section.two { grid-template-columns: minmax(0, 1fr); }
+  .tplrow .typeline { flex-wrap: wrap; }
+  .tplrow .typeline select { flex: 1 1 36%; }
+  .tplrow .typeline input[data-sti] { flex: 1 1 65%; }
+}
+
+.creator-next { display: grid; gap: 5px; margin: 0 0 14px; padding: 10px 12px; background: var(--surface); border-radius: 8px; }
+.creator-next button { width: fit-content; text-align: left; overflow-wrap: anywhere; color: var(--teal); }
+.creator-checklist { list-style: none; padding: 0; margin: 10px 0; }
+.creator-checklist li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.creator-checklist .check { flex: 1; min-width: 0; margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.creator-checklist input:checked + span { text-decoration: line-through; color: var(--muted); }
+.creator-add-task input { width: auto; flex: 1 1 180px; }
+.creator-task-notes textarea { display: block; min-height: 95px; margin-top: 6px; }

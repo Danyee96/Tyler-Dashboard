@@ -10,7 +10,7 @@ require_once __DIR__ . '/customers.php';
 
 require_once __DIR__ . '/creators.php';
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 
 /** Upgrades an existing install in place (run automatically on first request after an update). */
 function migrate(): void

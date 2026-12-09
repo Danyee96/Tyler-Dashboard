@@ -379,7 +379,7 @@ $routes['creators.list'] = function () {
     if (!can('creators.view') && !can('creators.manage')) fail('No access.', 403);
     $creators = [];
     foreach (db_all('SELECT * FROM creators ORDER BY name, id') as $row) {
-        $creators[$row['id']] = $row + ['posts'=>[], 'months'=>[]];
+        $creators[$row['id']] = $row + ['posts'=>[], 'months'=>[], 'tasks'=>[], 'note'=>''];
     }
     foreach (db_all('SELECT * FROM creator_promotions ORDER BY post_date DESC, id DESC') as $row) {
         $creators[$row['creator_id']]['posts'][] = $row;
@@ -387,7 +387,48 @@ $routes['creators.list'] = function () {
     foreach (db_all('SELECT * FROM creator_finances ORDER BY month DESC') as $row) {
         $creators[$row['creator_id']]['months'][] = $row;
     }
+    foreach (db_all('SELECT id, creator_id, title, done FROM creator_tasks ORDER BY id') as $row) {
+        $creators[$row['creator_id']]['tasks'][] = $row;
+    }
+    foreach (db_all('SELECT creator_id, note FROM creator_notes') as $row) {
+        $creators[$row['creator_id']]['note'] = $row['note'];
+    }
     return ['creators'=>array_values($creators)];
+};
+
+$routes['creators.task'] = function () {
+    require_write();
+    need('creators.manage');
+    $creator = (int)in('creator_id');
+    $id = int_in('id');
+    if (!db_val('SELECT id FROM creators WHERE id=?', [$creator])) fail('Creator not found.', 404);
+    if ($id && !db_val('SELECT id FROM creator_tasks WHERE id=? AND creator_id=?', [$id, $creator])) fail('Task not found.', 404);
+
+    if (in('remove') === true && $id) {
+        db_exec('DELETE FROM creator_tasks WHERE id=? AND creator_id=?', [$id, $creator]);
+    } elseif (is_bool(in('done')) && $id) {
+        db_update('creator_tasks', ['done'=>in('done') ? 1 : 0], 'id=? AND creator_id=?', [$id, $creator]);
+    } else {
+        $title = str_in('title', 240);
+        if ($title === '') fail('Enter a task.');
+        if ($id) db_update('creator_tasks', ['title'=>$title], 'id=? AND creator_id=?', [$id, $creator]);
+        else $id = db_insert('creator_tasks', ['creator_id'=>$creator, 'title'=>$title]);
+    }
+    log_activity('creator.task', 'creator', $creator, 'Updated the creator to-do list');
+    return ['id'=>$id];
+};
+
+$routes['creators.note'] = function () {
+    require_write();
+    need('creators.manage');
+    $creator = (int)in('creator_id');
+    if (!db_val('SELECT id FROM creators WHERE id=?', [$creator])) fail('Creator not found.', 404);
+    $note = str_in('note', 5000);
+    $upsert = db_driver() === 'sqlite' ? 'ON CONFLICT(creator_id) DO UPDATE SET note=excluded.note'
+        : 'ON DUPLICATE KEY UPDATE note=VALUES(note)';
+    db_exec("INSERT INTO creator_notes (creator_id, note) VALUES (?, ?) $upsert", [$creator, $note]);
+    log_activity('creator.note', 'creator', $creator, 'Updated creator notes');
+    return ['note'=>$note];
 };
 
 $routes['creators.save'] = function () {
@@ -482,6 +523,35 @@ $routes['creators.record'] = function () {
 
 /* ===== posts ===== */
 
+const TRACKING_TARGET_DEFAULTS = [
+    'youtube' => ['Long form'=>1, 'Short'=>4],
+    'instagram' => ['Reel'=>4],
+    'x' => ['Post'=>3],
+    'tiktok' => ['Video'=>4],
+];
+
+function tracking_target_template(): array
+{
+    return json_decode((string)setting('tracking_target_template', ''), true) ?: TRACKING_TARGET_DEFAULTS;
+}
+
+$routes['posts.target_template'] = function () {
+    require_write();
+    need('platforms.manage');
+    $input = in('targets');
+    $template = [];
+    foreach (TRACKING_TARGET_DEFAULTS as $platform => $formats) {
+        foreach ($formats as $format => $default) {
+            $count = filter_var($input[$platform][$format] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>0, 'max_range'=>50]]);
+            if ($count === false) fail('Enter a target from 0 to 50 for every format.');
+            $template[$platform][$format] = $count;
+        }
+    }
+    set_setting('tracking_target_template', json_encode($template));
+    log_activity('templates.tracking_targets', 'settings', null, 'Updated the weekday tracking targets');
+    return ['targets'=>$template];
+};
+
 $routes['posts.list'] = function () {
     need('content.view');
     $from = (string)in('from'); $to = (string)in('to');
@@ -495,7 +565,7 @@ $routes['posts.list'] = function () {
         }
     }
     return ['posts' => posts_where('p.post_date BETWEEN ? AND ?', [$from, $to]), 'days_off' => days_off_between($from, $to),
-        'undo' => undo_info(), 'targets' => (object)$targets];
+        'undo' => undo_info(), 'targets' => (object)$targets, 'template' => in('tracking') ? tracking_target_template() : null];
 };
 
 $routes['posts.target'] = function () {
@@ -504,13 +574,8 @@ $routes['posts.target'] = function () {
     $date = (string)in('date');
     if (!valid_date($date)) fail('Choose a valid date.');
     $platform = platform_get((int)in('platform_id'));
-    $formats = match (strtolower($platform['name'])) {
-        'youtube' => ['Long form', 'Short'],
-        'instagram' => ['Reel'],
-        'x', 'twitter' => ['Post'],
-        'tiktok' => ['Video'],
-        default => [],
-    };
+    $kind = strtolower($platform['name']);
+    $formats = array_keys(TRACKING_TARGET_DEFAULTS[$kind === 'twitter' ? 'x' : $kind] ?? []);
     $format = (string)in('format');
     if (!in_array($format, $formats, true)) fail('Choose a supported format.');
     $raw = in('target');
@@ -1483,6 +1548,7 @@ $routes['platforms.reorder'] = function () {
 $routes['templates.get'] = function () {
     need('content.view');
     return [
+        'tracking_targets' => tracking_target_template(),
         'slots' => array_map(fn($s) => ['id' => (int)$s['id'], 'platform_id' => (int)$s['platform_id'], 'type' => $s['type'], 'active' => (int)$s['active'] === 1,
             'days' => array_map('intval', array_filter(explode(',', (string)$s['days']), 'strlen'))],
             db_all('SELECT * FROM slot_templates ORDER BY sort, id')),

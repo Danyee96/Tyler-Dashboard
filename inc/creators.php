@@ -10,6 +10,14 @@ function creator_schema(bool $sqlite): array
             id $id, name VARCHAR(120) NOT NULL, platform VARCHAR(120) NOT NULL,
             photo VARCHAR(1000) NOT NULL DEFAULT '', status VARCHAR(12) NOT NULL DEFAULT 'Pending'
         )$tail",
+        "CREATE TABLE IF NOT EXISTS creator_tasks (
+            id $id, creator_id INT NOT NULL, title VARCHAR(240) NOT NULL, done INT NOT NULL DEFAULT 0,
+            FOREIGN KEY (creator_id) REFERENCES creators(id) ON DELETE CASCADE
+        )$tail",
+        "CREATE TABLE IF NOT EXISTS creator_notes (
+            creator_id INT PRIMARY KEY, note TEXT NOT NULL,
+            FOREIGN KEY (creator_id) REFERENCES creators(id) ON DELETE CASCADE
+        )$tail",
         "CREATE TABLE IF NOT EXISTS creator_promotions (
             id $id, creator_id INT NOT NULL, post_date DATE NOT NULL, type VARCHAR(60) NOT NULL,
             link VARCHAR(1000) NOT NULL DEFAULT '', views BIGINT NOT NULL DEFAULT 0,
