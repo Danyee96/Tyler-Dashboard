@@ -22,6 +22,11 @@ return [
         'refresh_hours' => 24,
         'max_run_cost_usd' => 0.05,
     ],
+    // Optional. Bind the Master Dashboard bridge to an existing Toolkit user.
+    'master_bridge' => [
+        'token_sha256' => '',
+        'viewer_email' => '',
+    ],
     'app' => [
         'name'     => 'TA Toolkit · Social Command',
         // Server timezone for timestamps (activity log, "published at")

@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 function current_user(): ?array
 {
+    if (isset($GLOBALS['master_bridge_viewer'])) return $GLOBALS['master_bridge_viewer'];
     static $cache = false;
     if ($cache !== false) return $cache;
     $id = (int)($_SESSION['uid'] ?? 0);

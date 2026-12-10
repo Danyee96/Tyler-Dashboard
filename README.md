@@ -128,3 +128,7 @@ storage/           SQLite file + install lock (not web-accessible)
 ```
 
 Forgot the only Super Admin password? Open phpMyAdmin and run `UPDATE users SET password_hash = '<hash>' WHERE email = 'you@…';`. To get the hash, run `php -r "echo password_hash('NewPass123', PASSWORD_DEFAULT);"`.
+
+### Master Dashboard integration
+
+The optional `api.php?r=master.read` route accepts read-only requests from Tyler's Master Dashboard. In the private `config.php` set `master_bridge.token_sha256` to the SHA-256 hex digest of the Master Dashboard's randomly generated 32-byte hex credential, and `master_bridge.viewer_email` to the existing active Toolkit user whose permissions should govern reads. The Master Dashboard sends the original credential over HTTPS. You can also put the two bridge keys in a PHP array returned by the ignored `storage/master-bridge.local.php` file. That file overrides the bridge settings in `config.php`. Without this configuration, the integration stays off. The integration does not grant Toolkit sign-in, write access, backups, or provider credentials.

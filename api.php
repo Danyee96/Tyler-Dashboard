@@ -6,7 +6,7 @@
 declare(strict_types=1);
 require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/schema.php';
-start_session();
+if (($_GET['r'] ?? '') !== 'master.read') start_session();
 security_headers();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -1822,6 +1822,12 @@ $routes['backup.import'] = function () {
 
 try {
     if ($CONFIG === null) fail('Not installed.', 503);
+    if (($_GET['r'] ?? '') === 'master.read') {
+        require __DIR__ . '/inc/master-bridge.php';
+        $out = master_bridge_request($routes);
+        echo json_encode(['ok'=>true, 'data'=>$out], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        exit;
+    }
     migrate();
     $route = (string)($_GET['r'] ?? '');
     if (!isset($routes[$route])) fail('Unknown endpoint.', 404);

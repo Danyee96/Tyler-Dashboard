@@ -2,5 +2,6 @@ config.php
 storage/*.sqlite*
 storage/installed.lock
 storage/apify.local.php
+storage/master-bridge.local.php
 storage/apify-*
 .DS_Store
