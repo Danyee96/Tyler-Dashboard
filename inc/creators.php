@@ -14,6 +14,10 @@ function creator_schema(bool $sqlite): array
             id $id, creator_id INT NOT NULL, title VARCHAR(240) NOT NULL, done INT NOT NULL DEFAULT 0,
             FOREIGN KEY (creator_id) REFERENCES creators(id) ON DELETE CASCADE
         )$tail",
+        "CREATE TABLE IF NOT EXISTS creator_task_dates (
+            task_id INT PRIMARY KEY, start_date DATE NOT NULL, end_date DATE NULL,
+            FOREIGN KEY (task_id) REFERENCES creator_tasks(id) ON DELETE CASCADE
+        )$tail",
         "CREATE TABLE IF NOT EXISTS creator_notes (
             creator_id INT PRIMARY KEY, note TEXT NOT NULL,
             FOREIGN KEY (creator_id) REFERENCES creators(id) ON DELETE CASCADE

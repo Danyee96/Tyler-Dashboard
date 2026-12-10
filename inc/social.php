@@ -263,7 +263,7 @@ function social_start(int $id, bool $manual = false): void
             'maxTotalChargeUsd'=>max(0.01, min(1, (float)(social_config()['max_run_cost_usd'] ?? 0.05))),
         ])['data'] ?? [];
         if (empty($data['id']) || !preg_match('/^[a-zA-Z0-9_-]+$/', $data['id'])) throw new RuntimeException('The provider did not return a valid sync job.');
-        db_exec('UPDATE social_accounts SET run_id=?, sync_status=?, last_error=NULL WHERE id=? AND sync_status<>\'archived\'', [$data['id'], 'syncing', $id]);
+        db_exec('UPDATE social_accounts SET run_id=?, sync_status=?, last_error=NULL, next_sync=? WHERE id=? AND sync_status<>\'archived\'', [$data['id'], 'syncing', now(), $id]);
     } catch (Throwable $e) {
         social_fail($id, $e instanceof RuntimeException && !$e instanceof PDOException ? $e->getMessage() : 'Could not start stats sync. Please retry later.');
     } finally { db_exec('UPDATE social_accounts SET locked_until=NULL WHERE id=?', [$id]); }
@@ -279,7 +279,10 @@ function social_collect(int $id): void
         if (!$account['run_id']) return;
         $run = apify_request('GET', '/actor-runs/' . $account['run_id'])['data'] ?? [];
         $status = $run['status'] ?? '';
-        if (in_array($status, ['READY','RUNNING','TIMING-OUT','ABORTING'], true)) return;
+        if (in_array($status, ['READY','RUNNING','TIMING-OUT','ABORTING'], true)) {
+            db_exec('UPDATE social_accounts SET next_sync=? WHERE id=? AND run_id=?', [social_time(30), $id, $account['run_id']]);
+            return;
+        }
         if ($status !== 'SUCCEEDED') {
             $terminal = in_array($status, ['FAILED','TIMED-OUT','ABORTED'], true);
             throw new RuntimeException('The profile sync failed or timed out. A scheduled retry will follow.');
@@ -327,11 +330,11 @@ function social_collect(int $id): void
 function social_due(int $limit, bool $runs): array
 {
     $condition = $runs
-        ? "run_id IS NOT NULL AND (sync_status='syncing' OR next_sync IS NULL OR next_sync<=?)"
+        ? "run_id IS NOT NULL AND (next_sync IS NULL OR next_sync<=?)"
         : 'run_id IS NULL AND (next_sync IS NULL OR next_sync<=?) AND (last_attempt IS NULL OR last_attempt<=?)';
     $params = [now(), now()];
     if (!$runs) $params[] = social_time(-3600);
-    return db_all("SELECT id FROM social_accounts WHERE is_active=1 AND sync_status<>'archived'
+    return db_all("SELECT id FROM social_accounts WHERE is_active=1 AND platform<>'facebook' AND sync_status<>'archived'
         AND (locked_until IS NULL OR locked_until<?) AND ($condition)
         ORDER BY next_sync, id LIMIT " . max(1, min(100, $limit)), $params);
 }
@@ -350,7 +353,7 @@ function social_tick(int $limit = 20): int
 /** Public analytics projection. Internal provider job IDs stay server-side. */
 function social_dashboard_data(): array
 {
-    $accounts = db_all("SELECT * FROM social_accounts WHERE is_active=1 AND sync_status<>'archived' ORDER BY platform, id");
+    $accounts = db_all("SELECT * FROM social_accounts WHERE is_active=1 AND platform<>'facebook' AND sync_status<>'archived' ORDER BY platform, id");
     if (!$accounts) return [];
     $days = db_all('SELECT s.* FROM social_snapshots s JOIN social_accounts a ON a.id=s.account_id
         WHERE a.is_active=1 AND s.snapshot_date>=? ORDER BY s.snapshot_date', [date('Y-m-d', strtotime('-30 days'))]);
@@ -555,7 +558,7 @@ function social_published_feed(?int $limit, ?string $from = null, ?string $until
     $suffix = $limit === null ? '' : ' LIMIT ' . max(1, min(100, $limit));
     $rows = db_all("SELECT p.external_id, p.caption, p.url, p.published_at, p.has_time, a.platform, a.handle, v.detail
         FROM social_published p JOIN social_accounts a ON a.id=p.account_id
-        LEFT JOIN social_post_previews v ON v.account_id=p.account_id AND v.external_id=p.external_id WHERE a.is_active=1
+        LEFT JOIN social_post_previews v ON v.account_id=p.account_id AND v.external_id=p.external_id WHERE a.is_active=1 AND a.platform<>'facebook'
         AND NOT EXISTS (
             SELECT 1 FROM social_accounts other_account JOIN social_published other_post ON other_post.account_id=other_account.id
             WHERE other_account.is_active=1 AND other_account.platform=a.platform AND other_account.id<a.id AND other_post.external_id=p.external_id

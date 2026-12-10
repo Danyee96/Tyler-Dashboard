@@ -219,6 +219,21 @@ $routes['company.overview'] = function () {
     }
     $audience = [];
     $posts = null;
+    $month = substr($today, 0, 7);
+    if (can('content.view')) {
+        [$monthStart, $monthEnd] = month_bounds($month);
+        $posts = 0;
+        $daily = [];
+        foreach (db_all("SELECT p.post_date, p.link FROM posts p JOIN platforms f ON f.id=p.platform_id
+            WHERE p.post_date BETWEEN ? AND ? AND p.link<>'' AND LOWER(f.name)<>'facebook'", [min($from, $monthStart), $monthEnd]) as $row) {
+            if (!valid_link($row['link'])) continue;
+            $day = $row['post_date'];
+            if ($day >= $monthStart) $posts++;
+            if ($day >= $from && $day <= $today) $daily[$day] = ($daily[$day] ?? 0) + 1;
+        }
+        $trends['publishing'] = ['from'=>$from, 'to'=>$today, 'daily'=>array_map(
+            fn($day, $count) => ['day'=>$day, 'count'=>$count], array_keys($daily), array_values($daily))];
+    }
     $views = null;
     $recent = [];
     if (can('metrics.view') || can('socials.manage')) {
@@ -233,8 +248,7 @@ $routes['company.overview'] = function () {
         $rows = db()->query("SELECT a.id AS account_id, a.platform, p.external_id, v.detail
             FROM social_published p JOIN social_accounts a ON a.id=p.account_id
             LEFT JOIN social_post_previews v ON v.account_id=p.account_id AND v.external_id=p.external_id
-            WHERE a.is_active=1 ORDER BY a.platform, p.external_id");
-        $posts = 0;
+            WHERE a.is_active=1 AND a.platform<>'facebook' ORDER BY a.platform, p.external_id");
         $previous = null;
         $lastViews = null;
         $hasChannelTotal = false;
@@ -243,7 +257,6 @@ $routes['company.overview'] = function () {
             if ($key !== $previous) {
                 if (!$hasChannelTotal && $lastViews !== null) $views = ($views ?? 0) + $lastViews;
                 $previous = $key;
-                $posts++;
                 $lastViews = null;
                 $hasChannelTotal = false;
             }
@@ -253,9 +266,6 @@ $routes['company.overview'] = function () {
         }
         if (!$hasChannelTotal && $lastViews !== null) $views = ($views ?? 0) + $lastViews;
         $recent = social_published_feed(4);
-        $daily = array_count_values(array_column(social_published_feed(null, $from, date('Y-m-d', strtotime('+1 day'))), 'workspace_date'));
-        $trends['publishing'] = ['from'=>$from, 'to'=>$today, 'daily'=>array_map(
-            fn($day, $count) => ['day'=>$day, 'count'=>$count], array_keys($daily), array_values($daily))];
     }
     $activity = can('activity.view') ? activity_rows(8, 0, []) : [];
     if ($hasCustomers) {
@@ -268,7 +278,7 @@ $routes['company.overview'] = function () {
     return [
         'customers'=>$hasCustomers ? (int)db_val('SELECT COUNT(DISTINCT person_key) FROM customers') : null,
         'customer_coverage'=>$coverage,
-        'posts'=>$posts,'views'=>$views,'audience'=>$audience,'activity'=>array_slice($activity,0,5),
+        'posts'=>$posts,'month'=>$month,'views'=>$views,'audience'=>$audience,'activity'=>array_slice($activity,0,5),
         'trends'=>$trends,'recent_posts'=>$recent,
     ];
 };
@@ -387,7 +397,7 @@ $routes['creators.list'] = function () {
     foreach (db_all('SELECT * FROM creator_finances ORDER BY month DESC') as $row) {
         $creators[$row['creator_id']]['months'][] = $row;
     }
-    foreach (db_all('SELECT id, creator_id, title, done FROM creator_tasks ORDER BY id') as $row) {
+    foreach (db_all('SELECT t.id, t.creator_id, t.title, t.done, d.start_date, d.end_date FROM creator_tasks t LEFT JOIN creator_task_dates d ON d.task_id=t.id ORDER BY t.id') as $row) {
         $creators[$row['creator_id']]['tasks'][] = $row;
     }
     foreach (db_all('SELECT creator_id, note FROM creator_notes') as $row) {
@@ -411,8 +421,19 @@ $routes['creators.task'] = function () {
     } else {
         $title = str_in('title', 240);
         if ($title === '') fail('Enter a task.');
-        if ($id) db_update('creator_tasks', ['title'=>$title], 'id=? AND creator_id=?', [$id, $creator]);
-        else $id = db_insert('creator_tasks', ['creator_id'=>$creator, 'title'=>$title]);
+        $start = str_in('start_date', 10);
+        $end = str_in('end_date', 10);
+        if (($start !== '' && !valid_date($start)) ||
+            ($end !== '' && (!valid_date($end) || $start === '' || $end < $start))) {
+            fail('Choose a valid task date or date range.');
+        }
+        $id = db_tx(function () use ($id, $creator, $title, $start, $end) {
+            if ($id) db_update('creator_tasks', ['title'=>$title], 'id=? AND creator_id=?', [$id, $creator]);
+            else $id = db_insert('creator_tasks', ['creator_id'=>$creator, 'title'=>$title]);
+            db_exec('DELETE FROM creator_task_dates WHERE task_id=?', [$id]);
+            if ($start !== '') db_insert('creator_task_dates', ['task_id'=>$id,'start_date'=>$start,'end_date'=>$end ?: null]);
+            return $id;
+        });
     }
     log_activity('creator.task', 'creator', $creator, 'Updated the creator to-do list');
     return ['id'=>$id];
@@ -1156,7 +1177,7 @@ $routes['socials.list'] = function () {
         'today' => $today,
         'today_published' => social_published_feed(null, $today, date('Y-m-d', strtotime('+1 day'))),
         'configured' => social_enabled(),
-        'platforms' => array_map(fn($platform) => $platform['label'], SOCIAL_PLATFORMS),
+        'platforms' => array_map(fn($platform) => $platform['label'], array_diff_key(SOCIAL_PLATFORMS, ['facebook'=>true])),
         'planning' => $planning,
     ];
 };
@@ -1203,6 +1224,7 @@ $routes['socials.add'] = function () {
     require_write();
     need('socials.manage');
     $platform = str_in('platform', 20);
+    if ($platform === 'facebook') fail('Choose a supported platform.');
     try {
         $identity = social_identity($platform, str_in('profile', 1500));
     } catch (InvalidArgumentException $e) {
@@ -1267,7 +1289,7 @@ $routes['socials.audience_refresh'] = function () {
     $queued = db_exec("UPDATE social_accounts SET next_sync=NULL, last_error=NULL,
         last_attempt=CASE WHEN run_id IS NULL THEN NULL ELSE last_attempt END,
         sync_status=CASE WHEN run_id IS NULL THEN 'pending' ELSE 'syncing' END
-        WHERE is_active=1 AND (locked_until IS NULL OR locked_until<?)", [now()]);
+        WHERE is_active=1 AND platform<>'facebook' AND (locked_until IS NULL OR locked_until<?)", [now()]);
     return ['queued'=>$queued];
 };
 

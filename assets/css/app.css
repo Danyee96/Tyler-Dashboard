@@ -717,7 +717,6 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .creator-portal details p { max-width: 220px; white-space: normal; overflow-wrap: anywhere; }
 .creator-notes { grid-column: 1 / -1; }
 
-.tracker-week-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 .tracker-week-card { min-width: 0; }
 .tracker-week-card section { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
 .tracker-week-card ul { padding: 0; margin: 0; list-style: none; }
@@ -747,3 +746,12 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .creator-checklist input:checked + span { text-decoration: line-through; color: var(--muted); }
 .creator-add-task input { width: auto; flex: 1 1 180px; }
 .creator-task-notes textarea { display: block; min-height: 95px; margin-top: 6px; }
+
+.tracker-week-cards { grid-template-columns: repeat(7, minmax(180px, 1fr)); overflow-x: auto; padding-bottom: 12px; }
+.tracker-week-card [data-expand-week-day] { margin-top: 12px; }
+dialog.tracker-day-detail { width: min(1100px, 94vw); }
+.tracker-day-detail .tracker-cards { grid-template-columns: minmax(0, 1fr); }
+.creator-task-date { display: block; margin-top: 4px; }
+.creator-task-date-fields { flex-basis: 100%; }
+.creator-task-date-fields label { margin: 0; }
+.tracker-day-detail td a { overflow-wrap: anywhere; }
