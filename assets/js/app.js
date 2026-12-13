@@ -154,8 +154,8 @@ const allowed = k => {
   return page.perm === null || (Array.isArray(page.perm) ? page.perm.some(can) : can(page.perm));
 };
 const settingsPages = ['team', 'roles', 'platforms', 'data', 'apify', 'profile'];
-const socialPages = ['tracking', 'audience'];
-const socialDetailPages = ['socials', 'reports'];
+const socialPages = ['socials', 'tracking', 'audience'];
+const socialDetailPages = ['reports'];
 let socialNavOpen = false;
 const creatorPages = ['creator-overview', 'creator-tracking'];
 let creatorNavOpen = false;
@@ -946,19 +946,18 @@ function openCustomerCampaigns(campaigns) {
   });
 }
 
-function weekPlanHTML(w, currentDay = today) {
-  if (!w) return '';
-  const off = Object.fromEntries(w.days_off.map(o => [o.date, o.reason]));
-  const days = []; for (let i = 0; i < 7; i++) { const d = new Date(w.start + 'T12:00:00'); d.setDate(d.getDate() + i); days.push(localDate(d)); }
-  const all = w.posts;
-  const unassigned = all.filter(t => !t.done && !t.assignee_id).length;
-  return `<div class="section card"><div class="row between"><div><h2>This week <span class="weeklabel">${pretty(w.start)} – ${pretty(w.end)}</span></h2><p class="muted small" style="margin:6px 0 0">${count(all)} of ${all.length} published · ${all.filter(t => !t.done && t.date < currentDay).length} past due${unassigned ? ` · ${unassigned} not assigned yet` : ''}</p></div>${can('content.view') ? '<button id="jump2" onclick="openTracker(today, \'month\')">Open calendar →</button>' : ''}</div>
-    <div class="weekplan">${days.map(d => {
-      const a = all.filter(t => t.date === d), mon = a.filter(t => t.monthly_item_id), isOff = off[d] !== undefined && !a.length;
-      const state = !a.length ? (isOff ? 'off' : 'empty') : count(a) === a.length ? 'done' : d < currentDay ? 'late' : d === currentDay ? 'today' : 'todo';
-      return `<button class="wp ${state} ${d === currentDay ? 'istoday' : ''}" data-weekday="${d}"><span class="wpd">${DOW[new Date(d + 'T12:00:00').getDay()]} <b>${Number(d.slice(-2))}</b></span>
-        <span class="wpc">${a.length ? `${count(a)}/${a.length}` : isOff ? '🌴' : '—'}</span><span class="wps">${isOff ? esc(off[d] || 'Day off') : !a.length ? 'Nothing planned' : state === 'done' ? 'Complete' : state === 'late' ? 'Past due' : state === 'today' ? 'Due today' : 'Scheduled'}</span>
-        ${mon.map(t => `<span class="wpm" style="--p:${esc(plat(t.platform_id).color)}">★ ${esc(t.title || t.type)}</span>`).join('')}</button>`;
+function weekPlanHTML(week, currentDay) {
+  if (!week) return '';
+  const filled = week.reduce((total, day) => total + day.filled, 0);
+  const target = week.reduce((total, day) => total + day.target, 0);
+  const late = week.filter(day => day.date < currentDay).reduce((total, day) => total + day.remaining, 0);
+  return `<div class="section card"><div class="row between"><div><h2>This week <span class="weeklabel">${pretty(week[0].date)} – ${pretty(week.at(-1).date)}</span></h2>
+      <p class="muted small" style="margin:6px 0 0">${filled} of ${target} target slots filled · ${late} past due</p></div><button id="jump2">Open calendar →</button></div>
+    <div class="weekplan">${week.map(({date, target, filled, remaining, off}) => {
+      const state = off ? 'off' : !target ? 'empty' : !remaining ? 'done' : date < currentDay ? 'late' : date === currentDay ? 'today' : 'todo';
+      const labels = {off:'Day off', empty:'No target', done:'Hit', late:'Missed', today:'In progress', todo:'Scheduled'};
+      return `<button class="wp ${state} ${date === currentDay ? 'istoday' : ''}" data-weekday="${date}"><span class="wpd">${DOW[trackerDate(date).getUTCDay()]} <b>${Number(date.slice(-2))}</b></span>
+        <span class="wpc">${target ? `${filled}/${target}` : '—'}</span><span class="wps">${labels[state]}</span></button>`;
     }).join('')}</div></div>`;
 }
 
@@ -1008,13 +1007,13 @@ const trackerTarget = (targets, date, platform, format, standard) =>
 
 const trackerSlotFormat = (post, platform) => trackerKind(platform) === 'instagram' ? 'Reel' : trackerFormat(post, platform);
 
-function trackerProgress(posts, platforms, date, targets) {
+function trackerProgress(posts, platforms, date, targets, template = trackerTargets) {
   const missing = [];
   let target = 0;
   for (const platform of platforms) {
     const own = posts.filter(post => post.platform_id === platform.id && trackerPublished(post));
     let gap = 0;
-    for (const [format, standard] of trackerTargets[trackerKind(platform)] || []) {
+    for (const [format, standard] of (platform.active ? template[trackerKind(platform)] : []) || []) {
       const quota = trackerTarget(targets, date, platform, format, standard);
       target += quota;
       gap += Math.max(0, quota - own.filter(post => trackerSlotFormat(post, platform) === format).length);
@@ -1076,7 +1075,7 @@ function trackerDaily(date, posts, platforms, off, undo, targets, visiblePlatfor
     const youtube = trackerKind(platform) === 'youtube';
     const clicks = youtube && quota.some(([format]) => format === 'Long form');
     const posted = own.filter(trackerPublished).length;
-    const effective = quota.map(([format, standard]) => [format, trackerTarget(targets, date, platform, format, standard)]);
+    const effective = (platform.active ? quota : []).map(([format, standard]) => [format, trackerTarget(targets, date, platform, format, standard)]);
     const target = effective.reduce((sum, [, amount]) => sum + amount, 0);
     const filled = youtube ? Math.min(posted, target) : trackerProgress(own, [platform], date, targets).filled;
     const remaining = [...own];
@@ -1734,6 +1733,35 @@ function socialCards(accounts, manage = false, configured = false, chart = null)
 
 let socialPlanningMonth = '';
 
+function socialGoalSummary(planning, currentDay) {
+  const template = Object.fromEntries(Object.entries(planning.template).map(([kind, formats]) => [kind, Object.entries(formats)]));
+  const platforms = S.platforms.filter(platform => visiblePlatform(platform) && template[trackerKind(platform)] && platform.active);
+  const daysOff = new Set(planning.days_off.map(day => day.date));
+  const postsByDate = new Map();
+  for (const post of planning.posts) {
+    if (!postsByDate.has(post.date)) postsByDate.set(post.date, []);
+    postsByDate.get(post.date).push(post);
+  }
+  const progressFor = date => daysOff.has(date)
+    ? {date, off:true, target:0, filled:0, remaining:0}
+    : {date, ...trackerProgress(postsByDate.get(date) || [], platforms, date, planning.targets, template)};
+  const month = [];
+  for (let day = planning.month + '-01'; day <= planning.month_end; day = trackerShift(day, 1)) {
+    month.push(progressFor(day));
+  }
+  const todayProgress = progressFor(currentDay);
+  const week = Array.from({length:7}, (_, index) => progressFor(trackerShift(planning.week_start, index)));
+  const upcoming = Array.from({length:7}, (_, index) => progressFor(trackerShift(currentDay, index + 1)));
+  return {
+    month:planning.month, week,
+    month_total:month.reduce((sum, day) => sum + day.target, 0),
+    month_done:month.reduce((sum, day) => sum + day.filled, 0),
+    today_total:todayProgress.target, today_done:todayProgress.filled,
+    past_due:month.filter(day => day.date < currentDay).reduce((sum, day) => sum + day.remaining, 0),
+    upcoming:upcoming.reduce((sum, day) => sum + day.remaining, 0),
+  };
+}
+
 function socialPublishingSummary({accounts, planning}) {
   const reporting = accounts.filter(account => account.followers != null);
   const audience = reporting.reduce((sum, account) => sum + Number(account.followers), 0);
@@ -1744,9 +1772,9 @@ function socialPublishingSummary({accounts, planning}) {
       ${planning ? '<div class="row"><button data-planning-month="-1" aria-label="Previous month">←</button><button data-planning-month="1" aria-label="Next month">→</button><button id="social-planning-calendar">Open calendar →</button></div>' : ''}</div>
     <div class="cards">
       <div class="card"><div class="muted">Combined audience</div><div class="big">${metricNumber(reporting.length ? audience : null)}</div><div class="statline">${reporting.length} of ${accounts.length} profiles reporting · people may follow multiple profiles</div></div>
-      ${planning ? `<div class="card"><div class="muted">Month completion</div><div class="big accent">${percent}%</div><div class="statline">${planning.month_done} of ${planning.month_total} planned posts published</div>${progress([], percent)}</div>
+      ${planning ? `<div class="card"><div class="muted">Month completion</div><div class="big accent">${percent}%</div><div class="statline">${planning.month_done} of ${planning.month_total} target slots filled</div>${progress([], percent)}</div>
       <div class="card"><div class="muted">Today’s checklist</div><div class="big">${planning.today_done} <span class="muted social-planned-total">/ ${planning.today_total}</span></div><div class="statline">${planning.today_total - planning.today_done} left today · ${planning.upcoming} open in the next 7 days</div></div>
-      <div class="card"><div class="muted">Past due</div><div class="big ${planning.past_due ? 'overdue' : ''}">${planning.past_due}</div><div class="statline">Uncompleted posts before today</div></div>` : ''}
+      <div class="card"><div class="muted">Past due</div><div class="big ${planning.past_due ? 'overdue' : ''}">${planning.past_due}</div><div class="statline">Unfilled target slots before today in this month</div></div>` : ''}
     </div>
   </section>`;
 }
@@ -1759,6 +1787,7 @@ async function renderSocials() {
   const requestedMonth = socialPlanningMonth;
   const d = await get('socials.list', {planning_month: requestedMonth});
   if (S.page !== 'socials' || socialPlanningMonth !== requestedMonth) return;
+  if (d.planning) d.planning = socialGoalSummary(d.planning, d.today);
   const manage = can('socials.manage');
   const canConfigure = S.me.role.slug === 'superadmin';
   $('#view').innerHTML = `

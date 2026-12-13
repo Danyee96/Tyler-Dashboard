@@ -573,20 +573,23 @@ $routes['posts.target_template'] = function () {
     return ['targets'=>$template];
 };
 
+function tracking_target_overrides(string $from, string $to): object
+{
+    $prefix = 'tracking_target:';
+    $until = (new DateTimeImmutable($to))->modify('+1 day')->format('Y-m-d');
+    $targets = [];
+    foreach (db_all('SELECT skey, svalue FROM settings WHERE skey >= ? AND skey < ?', [$prefix . $from, $prefix . $until]) as $row) {
+        $targets[substr($row['skey'], strlen($prefix))] = (int)$row['svalue'];
+    }
+    return (object)$targets;
+}
+
 $routes['posts.list'] = function () {
     need('content.view');
     $from = (string)in('from'); $to = (string)in('to');
     if (!valid_date($from) || !valid_date($to)) fail('Bad date range.');
-    $targets = [];
-    if (in('tracking')) {
-        $prefix = 'tracking_target:';
-        $until = (new DateTimeImmutable($to))->modify('+1 day')->format('Y-m-d');
-        foreach (db_all('SELECT skey, svalue FROM settings WHERE skey >= ? AND skey < ?', [$prefix . $from, $prefix . $until]) as $row) {
-            $targets[substr($row['skey'], strlen($prefix))] = (int)$row['svalue'];
-        }
-    }
     return ['posts' => posts_where('p.post_date BETWEEN ? AND ?', [$from, $to]), 'days_off' => days_off_between($from, $to),
-        'undo' => undo_info(), 'targets' => (object)$targets, 'template' => in('tracking') ? tracking_target_template() : null];
+        'undo' => undo_info(), 'targets' => in('tracking') ? tracking_target_overrides($from, $to) : (object)[], 'template' => in('tracking') ? tracking_target_template() : null];
 };
 
 $routes['posts.target'] = function () {
@@ -1158,17 +1161,17 @@ $routes['socials.list'] = function () {
     if (can('content.view') && in('planning_month') !== null) {
         $month = (string)in('planning_month') ?: substr($today, 0, 7);
         if (!valid_month($month)) fail('Choose a valid month.');
-        $monthCounts = db_one('SELECT COUNT(*) AS planned, SUM(CASE WHEN done=1 THEN 1 ELSE 0 END) AS published
-            FROM posts WHERE post_date BETWEEN ? AND ?', month_bounds($month));
-        $dayCounts = db_one('SELECT COUNT(*) AS planned, SUM(CASE WHEN done=1 THEN 1 ELSE 0 END) AS published
-            FROM posts WHERE post_date=?', [$today]);
+        [$monthStart, $monthEnd] = month_bounds($month);
+        [$weekStart, $weekEnd] = week_bounds($today);
+        $upcomingEnd = (new DateTimeImmutable($today))->modify('+7 days')->format('Y-m-d');
+        $from = min($monthStart, $weekStart);
+        $to = max($monthEnd, $weekEnd, $upcomingEnd);
         $planning = [
-            'month'=>$month, 'month_total'=>(int)$monthCounts['planned'], 'month_done'=>(int)$monthCounts['published'],
-            'today_total'=>(int)$dayCounts['planned'], 'today_done'=>(int)$dayCounts['published'],
-            'past_due'=>(int)db_val('SELECT COUNT(*) FROM posts WHERE done=0 AND post_date<?', [$today]),
-            'upcoming'=>(int)db_val('SELECT COUNT(*) FROM posts WHERE done=0 AND post_date>? AND post_date<=?',
-                [$today,date('Y-m-d', strtotime($today . ' +7 days'))]),
-            'week'=>publishing_week($today),
+            'month'=>$month, 'month_end'=>$monthEnd, 'week_start'=>$weekStart, 'upcoming_end'=>$upcomingEnd,
+            'posts'=>posts_where("p.post_date BETWEEN ? AND ? AND p.link<>''", [$from, $to]),
+            'days_off'=>days_off_between($from, $to),
+            'targets'=>tracking_target_overrides($from, $to),
+            'template'=>tracking_target_template(),
         ];
     }
     return [
