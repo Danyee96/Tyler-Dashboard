@@ -1162,9 +1162,11 @@ $routes['socials.list'] = function () {
         $month = (string)in('planning_month') ?: substr($today, 0, 7);
         if (!valid_month($month)) fail('Choose a valid month.');
         [$monthStart, $monthEnd] = month_bounds($month);
-        [$weekStart, $weekEnd] = week_bounds($today);
+        $weekDate = (string)in('planning_week') ?: $today;
+        if (!valid_date($weekDate)) fail('Choose a valid week.');
+        [$weekStart, $weekEnd] = week_bounds($weekDate);
         $upcomingEnd = (new DateTimeImmutable($today))->modify('+7 days')->format('Y-m-d');
-        $from = min($monthStart, $weekStart);
+        $from = min($monthStart, $weekStart, $today);
         $to = max($monthEnd, $weekEnd, $upcomingEnd);
         $planning = [
             'month'=>$month, 'month_end'=>$monthEnd, 'week_start'=>$weekStart, 'upcoming_end'=>$upcomingEnd,

@@ -951,8 +951,13 @@ function weekPlanHTML(week, currentDay) {
   const filled = week.reduce((total, day) => total + day.filled, 0);
   const target = week.reduce((total, day) => total + day.target, 0);
   const late = week.filter(day => day.date < currentDay).reduce((total, day) => total + day.remaining, 0);
-  return `<div class="section card"><div class="row between"><div><h2>This week <span class="weeklabel">${pretty(week[0].date)} – ${pretty(week.at(-1).date)}</span></h2>
-      <p class="muted small" style="margin:6px 0 0">${filled} of ${target} target slots filled · ${late} past due</p></div><button id="jump2">Open calendar →</button></div>
+  const isCurrentWeek = week[0].date === trackerWeek(currentDay);
+  const heading = isCurrentWeek ? 'This week' : week[0].date === trackerShift(trackerWeek(currentDay), -7) ? 'Last week' : 'Selected week';
+  return `<div class="section card"><div class="row between"><div><h2>${heading} <span class="weeklabel">${pretty(week[0].date)} – ${pretty(week.at(-1).date)}</span></h2>
+      <p class="muted small" style="margin:6px 0 0">${filled} of ${target} target slots filled · ${late} past due</p></div><div class="row" role="group" aria-label="Week navigation">
+      <button data-social-week="-7">${isCurrentWeek ? '← Last week' : '← Previous week'}</button>
+      ${isCurrentWeek ? '' : '<button id="social-current-week">This week</button>'}
+      <button data-social-week="7">Next week →</button><button id="jump2">Open calendar →</button></div></div>
     <div class="weekplan">${week.map(({date, target, filled, remaining, off}) => {
       const state = off ? 'off' : !target ? 'empty' : !remaining ? 'done' : date < currentDay ? 'late' : date === currentDay ? 'today' : 'todo';
       const labels = {off:'Day off', empty:'No target', done:'Hit', late:'Missed', today:'In progress', todo:'Scheduled'};
@@ -1732,6 +1737,7 @@ function socialCards(accounts, manage = false, configured = false, chart = null)
 }
 
 let socialPlanningMonth = '';
+let socialPlanningWeek = '';
 
 function socialGoalSummary(planning, currentDay) {
   const template = Object.fromEntries(Object.entries(planning.template).map(([kind, formats]) => [kind, Object.entries(formats)]));
@@ -1785,8 +1791,9 @@ function openSocialTracking(date, expand = false) {
 
 async function renderSocials() {
   const requestedMonth = socialPlanningMonth;
-  const d = await get('socials.list', {planning_month: requestedMonth});
-  if (S.page !== 'socials' || socialPlanningMonth !== requestedMonth) return;
+  const requestedWeek = socialPlanningWeek;
+  const d = await get('socials.list', {planning_month: requestedMonth, planning_week: requestedWeek});
+  if (S.page !== 'socials' || socialPlanningMonth !== requestedMonth || socialPlanningWeek !== requestedWeek) return;
   if (d.planning) d.planning = socialGoalSummary(d.planning, d.today);
   const manage = can('socials.manage');
   const canConfigure = S.me.role.slug === 'superadmin';
@@ -1815,7 +1822,17 @@ async function renderSocials() {
   });
   if (d.planning) {
     $('#social-planning-calendar').onclick = () => openSocialTracking(d.planning.month + '-01');
-    $('#jump2').onclick = () => openSocialTracking(d.today);
+    const weekStart = d.planning.week[0].date;
+    $$('[data-social-week]').forEach(button => button.onclick = () => {
+      socialPlanningWeek = trackerShift(weekStart, Number(button.dataset.socialWeek));
+      render();
+    });
+    const currentWeek = $('#social-current-week');
+    if (currentWeek) currentWeek.onclick = () => {
+      socialPlanningWeek = '';
+      render();
+    };
+    $('#jump2').onclick = () => openTracker(weekStart, 'week');
     $$('[data-weekday]').forEach(button => button.onclick = () => openSocialTracking(button.dataset.weekday, true));
   }
   bindTodaySocialTabs(d);
