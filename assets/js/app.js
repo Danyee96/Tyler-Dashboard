@@ -138,6 +138,7 @@ const PAGES = {
   reports: { label: 'Reports', ic: '◔', perm: 'reports.view', title: 'Publishing reports', sub: 'Completion, consistency and team performance by month.' },
   'creator-overview': {label:'Overview', ic:'◈', perm:['creators.view','creators.manage'], title:'Creator Overview', sub:'Track creator promotions, sales, and contribution.'},
   'creator-tracking': {label:'Tracking', ic:'▦', perm:['creators.view','creators.manage'], title:'Creator Tracking', sub:'Manage creator profiles, promotion logs, and monthly finances.'},
+  'creator-prospecting': {label:'Prospecting', ic:'◇', perm:['creators.view','creators.manage'], title:'Creator Prospecting', sub:'Qualify, contact, and onboard creators.'},
   sec: { section: 'Workspace' },
   team: { label: 'Team', ic: '☺', perm: 'users.view', title: 'Our team.', sub: 'Who has access, and what they can do.' },
   roles: { label: 'Roles & permissions', ic: '⚿', perm: 'roles.manage', title: 'Roles & permissions.', sub: 'Decide exactly what each role can see and change.' },
@@ -157,7 +158,7 @@ const settingsPages = ['team', 'roles', 'platforms', 'data', 'apify', 'profile']
 const socialPages = ['socials', 'tracking', 'audience'];
 const socialDetailPages = ['reports'];
 let socialNavOpen = false;
-const creatorPages = ['creator-overview', 'creator-tracking'];
+const creatorPages = ['creator-overview', 'creator-tracking', 'creator-prospecting'];
 let creatorNavOpen = false;
 
 function renderNav() {
@@ -235,7 +236,7 @@ async function render() {
   ).join('') : '';
   $$('[data-settings-page]', settingsNav).forEach(button => button.onclick = () => go(button.dataset.settingsPage));
   try {
-    await ({ company: renderCompany, customers: renderCustomers, 'creator-overview': renderCreators, 'creator-tracking': renderCreators, tracking: renderTracker, reports: renderReports, socials: renderSocials, audience: renderAudience, team: renderTeam,
+    await ({ company: renderCompany, customers: renderCustomers, 'creator-overview': renderCreators, 'creator-tracking': renderCreators, 'creator-prospecting': renderProspects, tracking: renderTracker, reports: renderReports, socials: renderSocials, audience: renderAudience, team: renderTeam,
       roles: renderRoles, platforms: renderPlatforms, activity: renderActivity, data: renderData, apify: renderApifySettings, profile: renderProfile })[S.page]();
   } catch (e) {
     $('#view').innerHTML = `<div class="notice warn">Couldn't load this page: ${esc(e.message)} <button onclick="render()">Retry</button></div>`;
@@ -510,7 +511,7 @@ function bindCustomerCharts(series, partialDay, unit = 'customers added') {
   });
 }
 
-const creatorStatuses = ['Active', 'Inactive', 'Pending'];
+const creatorStatuses = ['Active', 'Inactive'];
 const creatorTabs = new Map();
 const creatorNoteDrafts = new Map();
 const creatorFilter = {overview:'All', tracking:'All', id:'', period:'all', from:'', to:'', month:''};
@@ -688,7 +689,7 @@ function editCreator(creator = {}) {
     creatorField('Name','name',creator.name,'text','required maxlength="120"'),
     creatorField('Platform or handle','platform',creator.platform,'text','required maxlength="120"'),
     creatorField('Photo URL (optional)','photo',creator.photo,'url','maxlength="1000"'),
-    `<label>Status<select name="status">${['Pending','Active','Inactive'].map(status => `<option ${status===creator.status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>`,
+    `<label>Status<select name="status">${creatorStatuses.map(status => `<option ${status===creator.status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>`,
   ].join(''), 'creators.save', {id:creator.id});
 }
 
@@ -711,6 +712,159 @@ function editCreatorRecord(creator, mode, row = {}) {
   ];
   creatorForm(`${row.id ? 'Edit' : 'Add'} ${content ? 'promotion' : 'month'}`, fields.join(''),
     'creators.record', {creator_id:creator.id, kind:mode, id:row.id}, Boolean(row.id));
+}
+
+const prospectStages = ['Prospects','Outreach Ready','Reached Out','In Communications','Ready to Activate','Offer Sent','Onboarding','Activated','On Hold','Denied'];
+const prospectView = {stage:'Prospects', market:'', search:''};
+const prospectOptions = (items, selected) => items.map(item =>
+  `<option ${item === selected ? 'selected' : ''}>${esc(item)}</option>`).join('');
+const prospectFields = {
+  Prospects: [['views','Avg. views'],['frequency','Posting frequency'],['criteria','Criteria review']],
+  'Outreach Ready': [['contact','Contact method']],
+  'Reached Out': [['contact','Contact method'],['outreach','First outreach'],['follow','Follow-ups'],['nextFollow','Next follow-up']],
+  'In Communications': [['meeting','Meeting date'],['ask','Retainer ask'],['next','Next step']],
+  'Ready to Activate': [['views','Avg. views'],['ask','Retainer ask'],['retainer','Proposed retainer'],['commission','Commission'],['priority','Priority'],['target','Target activation'],['notes','Notes']],
+  'Offer Sent': [['offerDate','Offer date'],['retainer','Retainer'],['commission','Commission'],['term','Term']],
+  Onboarding: [['retainer','Retainer'],['commission','Commission'],['checks','Checklist']],
+  Activated: [['retainer','Retainer'],['commission','Commission'],['start','Start date']],
+  'On Hold': [['reason','Reason'],['revisit','Revisit date']],
+  Denied: [['reason','Reason'],['fall','Previous stage'],['deniedDate','Date denied'],['notes','Notes']],
+};
+const prospectActions = {
+  Prospects:[['approve','Approve']], 'Outreach Ready':[['contact','Mark contacted']],
+  'Reached Out':[['follow','Log follow-up'],['reply','Replied']],
+  'In Communications':[['qualify','Ready to activate']], 'Ready to Activate':[['offer','Record offer']],
+  'Offer Sent':[['accept','Accepted']], Onboarding:[['onboard','Onboarding']],
+  'On Hold':[['reopen','Reopen']], Denied:[['reopen','Reopen']],
+};
+function prospectCell(details, key, checklist) {
+  const value = details[key];
+  if (key === 'checks') return `${(value || []).length}/${checklist.length} complete`;
+  if (key === 'follow') return value || 0;
+  if (value == null || value === '') return '—';
+  if (['ask','retainer'].includes(key)) return creatorMoney(value * 100);
+  if (key === 'commission') return `${Number(value)}%`;
+  if (['subs','views'].includes(key)) return metricNumber(value);
+  return esc(value);
+}
+
+async function renderProspects() {
+  const data = await get('creators.prospects');
+  if (S.page !== 'creator-prospecting') return;
+  const manage = can('creators.manage');
+  const view = $('#view');
+  view.innerHTML = `<div class="statgrid prospect-stages" role="group" aria-label="Pipeline stages"></div>
+    <div class="row between prospect-tools"><div class="row">
+      <select id="prospect-stage" aria-label="Pipeline stage">${prospectOptions(prospectStages, prospectView.stage)}</select>
+      <select id="prospect-market" aria-label="Market"><option value="">All markets</option>${prospectOptions(data.markets,prospectView.market)}</select>
+      <input id="prospect-search" type="search" aria-label="Search prospects" placeholder="Search creators…" value="${esc(prospectView.search)}"></div>
+      ${manage ? '<button class="primary" id="add-prospect">+ Add prospect</button>' : ''}</div>
+    <section class="card" id="prospect-results"></section>`;
+  const draw = () => {
+    const {stage,market,search} = prospectView;
+    $('#prospect-stage').value = stage;
+    $('.prospect-stages').innerHTML = prospectStages.map(label => `<button class="card" data-prospect-stage="${label}" aria-pressed="${stage===label}">
+      <span>${label}</span><strong>${data.prospects.filter(record => record.stage===label).length}</strong></button>`).join('');
+    $$('[data-prospect-stage]').forEach(button => button.onclick = () => {
+      prospectView.stage = button.dataset.prospectStage;
+      draw();
+      $('[data-prospect-stage][aria-pressed="true"]').focus();
+    });
+    const rows = data.prospects.filter(row => row.stage === stage && (!market || row.details.market === market) &&
+      row.name.toLowerCase().includes(search.trim().toLowerCase()));
+    const fields = prospectFields[stage];
+    $('#prospect-results').innerHTML = `<div class="row between"><h2>${stage}</h2><span class="muted">${rows.length} ${rows.length === 1 ? 'creator' : 'creators'}</span></div>
+      ${rows.length ? `<div class="tablewrap"><table class="grid prospect-table"><thead><tr>
+        ${['Creator','Channel','Market','Subscribers',...fields.map(([,label])=>label),'Actions'].map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map(row => {
+          const details = row.details;
+          const actions = [...(prospectActions[row.stage] || [])];
+          if (!['Activated','On Hold','Denied'].includes(row.stage)) actions.push(['hold','Hold'],['deny','Deny']);
+          return `<tr><td><strong>${esc(row.name)}</strong></td><td>${trackerLink(details.url) ?
+            `<a href="${esc(details.url)}" target="_blank" rel="noopener noreferrer">Open channel ↗</a>` : '—'}</td>
+            <td>${esc(details.market)}</td><td>${prospectCell(details,'subs',data.checklist)}</td>
+            ${fields.map(([key])=>`<td>${prospectCell(details,key,data.checklist)}</td>`).join('')}
+            <td><div class="row prospect-actions">${(manage ? actions : []).concat(row.creator_id ? [['tracking','Open Tracking']] : [], [['details','Details']])
+              .map(([action,label])=>`<button data-prospect-action="${action}" data-id="${Number(row.id)}">${label}</button>`).join('')}</div></td></tr>`;
+        }).join('')}</tbody></table></div>` : '<p class="empty">No prospects match these filters.</p>'}`;
+    $$('[data-prospect-action]').forEach(button => button.onclick = () => {
+      const row = rows.find(record => String(record.id) === button.dataset.id);
+      if (button.dataset.prospectAction === 'tracking') return openProspectCreator(row.creator_id);
+      prospectDialog(data, row, button.dataset.prospectAction, button.textContent);
+    });
+  };
+  $('#prospect-stage').onchange = event => { prospectView.stage = event.target.value; draw(); };
+  $('#prospect-market').onchange = event => { prospectView.market = event.target.value; draw(); };
+  $('#prospect-search').oninput = event => { prospectView.search = event.target.value; draw(); };
+  const add = $('#add-prospect');
+  if (add) add.onclick = () => prospectDialog(data, null, 'details', 'Add prospect');
+  draw();
+}
+
+function openProspectCreator(id) {
+  creatorFilter.id = String(id);
+  creatorFilter.tracking = 'All';
+  go('creator-tracking');
+}
+
+function prospectDialog(data, row, action, title) {
+  const d = row?.details || {};
+  const manage = can('creators.manage');
+  const field = (key,label,type='text',attrs='',value=d[key]) => creatorField(label,key,value,type,attrs);
+  const number = (key,label,step='1',max='') => field(key,label,'number',`min="0" step="${step}" ${max ? `max="${max}"` : ''}`);
+  let fields = '';
+  if (action === 'details') {
+    fields = `<div class="formgrid">${field('name','Creator name','text','required maxlength="120"',row?.name)}
+      ${field('url','Channel URL','url','maxlength="1000"')}
+      <label>Market<select name="market">${prospectOptions(data.markets,d.market || 'Unspecified')}</select></label>
+      ${number('subs','Subscribers')}${number('views','Average views')}${field('frequency','Posting frequency')}
+      ${field('contact','Contact method / address')}${field('criteria','Criteria review')}
+      ${field('meeting','Meeting date','date')}${number('ask','Retainer ask (USD)','0.01')}${field('next','Next step')}
+      ${number('retainer','Proposed retainer (USD)','0.01')}${number('commission','Commission (%)','0.01','100')}
+      <label>Priority<select name="priority"><option value="">Not set</option>${prospectOptions(['High','Medium','Low'],d.priority)}</select></label>
+      ${field('target','Target activation date','date')}${field('nextFollow','Next follow-up date','date')}</div>
+      <label>Notes<textarea name="notes" maxlength="5000">${esc(d.notes)}</textarea></label>
+      ${row ? `<details class="section"><summary>Activity history</summary><ul>${[...(d.history || [])].reverse().map(event=>`<li>${esc(event)}</li>`).join('')}</ul></details>` : ''}`;
+  } else if (['contact','follow'].includes(action)) {
+    fields = field('date', action === 'contact' ? 'Outreach date' : 'Contact date','date','required',today) +
+      field('nextFollow','Next follow-up date','date') + (action === 'follow' ? '<label>Notes<textarea name="note" maxlength="500"></textarea></label>' : '');
+  } else if (action === 'offer') {
+    fields = number('retainer','Monthly retainer (USD)','0.01') + number('commission','Commission (%)','0.01','100') +
+      field('term','Partnership term') + field('date','Offer date','date','required',today);
+  } else if (action === 'onboard') {
+    fields = `<p class="muted">Complete all items to activate this creator and open Creator Tracking.</p>
+      ${data.checklist.map((label,index)=>`<label class="check"><input type="checkbox" name="checks" value="${index}"
+        ${(d.checks || []).includes(index) ? 'checked' : ''}>${esc(label)}</label>`).join('')}
+      ${field('start','Partnership start date','date','',d.start || today)}`;
+  } else if (['hold','deny'].includes(action)) {
+    fields = '<label>Reason<textarea name="reason" required maxlength="500"></textarea></label>' +
+      (action === 'deny' ? field('date','Date denied','date','required',today) : '') + field('revisit','Revisit date (optional)','date');
+  } else {
+    fields = `<p>${esc(row.name)}</p>`;
+  }
+  const dialog = openDialog(`<form><div class="dlghead"><h2>${esc(action === 'details' && row ? row.name : title)}</h2></div>
+    <fieldset class="prospect-fields" ${manage ? '' : 'disabled'}>${fields}</fieldset>
+    <div class="actions"><button type="button" data-close>${manage ? 'Cancel' : 'Close'}</button>
+    ${manage ? `<button class="primary" type="submit">${action === 'onboard' ? 'Save checklist' : action === 'details' ? (row ? 'Save changes' : 'Add prospect') : 'Confirm'}</button>
+      ${action === 'onboard' ? '<button type="submit" value="activate">Activate creator</button>' : ''}` : ''}</div>
+    </form>`, {cls:'wide'});
+  const form = $('form',dialog);
+  if (!manage) return;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const submitAction = event.submitter?.value === 'activate' ? 'activate' : action;
+    const buttons = $$('button[type=submit]',form);
+    buttons.forEach(button => button.disabled = true);
+    const formData = new FormData(form);
+    const result = await act('creators.prospect_save', {...Object.fromEntries(formData), checks:formData.getAll('checks'),
+      id:row?.id, revision:row?.revision, action:submitAction}, 'Prospect saved');
+    buttons.forEach(button => button.disabled = false);
+    if (!result) return;
+    dialog.close();
+    prospectView.stage = result.stage;
+    if (submitAction === 'activate' && result.creator_id) openProspectCreator(result.creator_id);
+    else refresh();
+  };
 }
 
 async function renderCreators() {

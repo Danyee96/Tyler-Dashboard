@@ -8,7 +8,12 @@ function creator_schema(bool $sqlite): array
     return [
         "CREATE TABLE IF NOT EXISTS creators (
             id $id, name VARCHAR(120) NOT NULL, platform VARCHAR(120) NOT NULL,
-            photo VARCHAR(1000) NOT NULL DEFAULT '', status VARCHAR(12) NOT NULL DEFAULT 'Pending'
+            photo VARCHAR(1000) NOT NULL DEFAULT '', status VARCHAR(12) NOT NULL DEFAULT 'Active'
+        )$tail",
+        "CREATE TABLE IF NOT EXISTS creator_prospects (
+            id $id, name VARCHAR(120) NOT NULL, stage VARCHAR(24) NOT NULL,
+            channel_key CHAR(64) NULL UNIQUE, details TEXT NOT NULL, revision INT NOT NULL DEFAULT 1,
+            creator_id INT NULL, FOREIGN KEY (creator_id) REFERENCES creators(id) ON DELETE SET NULL
         )$tail",
         "CREATE TABLE IF NOT EXISTS creator_tasks (
             id $id, creator_id INT NOT NULL, title VARCHAR(240) NOT NULL, done INT NOT NULL DEFAULT 0,

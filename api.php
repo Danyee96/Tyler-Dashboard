@@ -385,6 +385,152 @@ $routes['overview'] = function () {
 
 /* ===== creator marketing ===== */
 
+const PROSPECT_TRANSITIONS = [
+    'approve'=>['Prospects', 'Outreach Ready'],
+    'contact'=>['Outreach Ready', 'Reached Out'],
+    'reply'=>['Reached Out', 'In Communications'],
+    'qualify'=>['In Communications', 'Ready to Activate'],
+    'offer'=>['Ready to Activate', 'Offer Sent'],
+    'accept'=>['Offer Sent', 'Onboarding'],
+];
+const PROSPECT_MARKETS = ['Stocks', 'Crypto', 'Both', 'Unspecified'];
+const PROSPECT_CHECKS = [
+    'Send Creator Promotion Agreement', 'Receive signed agreement', 'Send first payment',
+    'Set up landing page', 'Set up discount code and affiliate tracking',
+    'Send Creator Workbook and resources', 'Complete activation call', 'Confirm first integration date',
+];
+
+function prospect_date(string $field, bool $required = false): string
+{
+    $value = (string)in($field);
+    if (($required || $value !== '') && !valid_date($value)) fail('Enter a valid date.');
+    return $value;
+}
+
+function prospect_number(string $field, int $max, bool $decimal = false): int|float|null
+{
+    $value = (string)in($field);
+    if ($value === '') return null;
+    if (!preg_match($decimal ? '/^\d+(?:\.\d{1,2})?$/' : '/^\d+$/', $value) || (float)$value > $max) {
+        fail('Enter a valid number for ' . $field . '.');
+    }
+    return $decimal ? (float)$value : (int)$value;
+}
+
+$routes['creators.prospects'] = function () {
+    if (!can('creators.manage') && !can('creators.view')) fail('No access.', 403);
+    $rows = db_all('SELECT id, name, stage, details, revision, creator_id FROM creator_prospects ORDER BY id DESC');
+    foreach ($rows as &$row) $row['details'] = json_decode($row['details'], true, flags: JSON_THROW_ON_ERROR);
+    return ['prospects'=>$rows, 'markets'=>PROSPECT_MARKETS, 'checklist'=>PROSPECT_CHECKS];
+};
+
+$routes['creators.prospect_save'] = function () {
+    require_write();
+    need('creators.manage');
+    $id = int_in('id');
+    $old = $id ? db_one('SELECT * FROM creator_prospects WHERE id=?', [$id]) : null;
+    if ($id && !$old) fail('Prospect not found.', 404);
+    $action = (string)in('action', 'details');
+    if (!$old && $action !== 'details') fail('Add the prospect first.');
+    if ($old && (int)in('revision') !== (int)$old['revision']) fail('This prospect changed. Reload before saving.', 409);
+
+    $stage = $old['stage'] ?? 'Prospects';
+    $previousStage = $stage;
+    $name = $old['name'] ?? '';
+    $channelKey = $old['channel_key'] ?? null;
+    $details = $old ? json_decode($old['details'], true, flags: JSON_THROW_ON_ERROR) : [];
+    $message = '';
+    if ($action === 'details') {
+        $name = str_in('name', 120);
+        if ($name === '') fail('Enter a creator name.');
+        foreach (['url'=>1000,'market'=>20,'frequency'=>120,'contact'=>255,'criteria'=>240,'next'=>240,'priority'=>10,'notes'=>5000] as $key=>$limit) {
+            $details[$key] = str_in($key, $limit);
+        }
+        if (!valid_link($details['url'])) fail('Enter a valid channel URL.');
+        if (!in_array($details['market'], PROSPECT_MARKETS, true)) fail('Choose a market.');
+        if (!in_array($details['priority'], ['', 'High', 'Medium', 'Low'], true)) fail('Choose a priority.');
+        $channelKey = $details['url'] ? hash('sha256', strtolower(rtrim(preg_replace('~^https?://(?:www\.)?~i', '', $details['url']), '/'))) : null;
+        foreach (['subs','views'] as $key) $details[$key] = prospect_number($key, 999999999999);
+        foreach (['ask','retainer'] as $key) $details[$key] = prospect_number($key, 999999999, true);
+        $details['commission'] = prospect_number('commission', 100, true);
+        foreach (['meeting','target','nextFollow'] as $key) $details[$key] = prospect_date($key);
+        $message = $old ? 'Details updated' : 'Prospect added';
+    } elseif (isset(PROSPECT_TRANSITIONS[$action])) {
+        [$requiredStage, $stage] = PROSPECT_TRANSITIONS[$action];
+        if ($previousStage !== $requiredStage) fail('This action is unavailable at the current stage.');
+        if ($action === 'contact') {
+            $details['outreach'] = prospect_date('date', true);
+            $details['nextFollow'] = prospect_date('nextFollow');
+        }
+        if ($action === 'offer') {
+            $details['offerDate'] = prospect_date('date', true);
+            $details['retainer'] = prospect_number('retainer', 999999999, true);
+            $details['commission'] = prospect_number('commission', 100, true);
+            $details['term'] = str_in('term', 120);
+        }
+    } elseif ($action === 'follow' && $stage === 'Reached Out') {
+        $details['follow'] = ($details['follow'] ?? 0) + 1;
+        $details['nextFollow'] = prospect_date('nextFollow');
+        $message = 'Follow-up on ' . prospect_date('date', true) . ' · ' . str_in('note', 500);
+    } elseif (in_array($action, ['hold', 'deny'], true) && !in_array($stage, ['Activated', 'Denied', 'On Hold'], true)) {
+        $details['reason'] = str_in('reason', 500);
+        if ($details['reason'] === '') fail('Enter a reason.');
+        $details['fall'] = $stage;
+        $details['revisit'] = prospect_date('revisit');
+        $stage = $action === 'hold' ? 'On Hold' : 'Denied';
+        if ($stage === 'Denied') $details['deniedDate'] = prospect_date('date', true);
+        $message = $details['reason'];
+    } elseif ($action === 'reopen' && in_array($stage, ['On Hold', 'Denied'], true)) {
+        $stage = 'Prospects';
+    } elseif (in_array($action, ['onboard', 'activate'], true) && $stage === 'Onboarding') {
+        $selected = in('checks', []);
+        if (!is_array($selected)) fail('Choose valid checklist items.');
+        $details['checks'] = [];
+        foreach (PROSPECT_CHECKS as $index=>$label) {
+            if (in_array((string)$index, $selected, true)) $details['checks'][] = $index;
+        }
+        $activating = $action === 'activate';
+        if ($activating && count($details['checks']) !== count(PROSPECT_CHECKS)) fail('Complete every onboarding item before activating.');
+        $details['start'] = prospect_date('start', $activating);
+        if ($activating) $stage = 'Activated';
+        $message = 'Onboarding checklist updated';
+    } else {
+        fail('This action is unavailable at the current stage.');
+    }
+    $event = $previousStage === $stage ? $message : $previousStage . ' → ' . $stage . ($message ? ' · ' . $message : '');
+    $details['history'][] = date('Y-m-d') . ' · ' . $event;
+    $data = ['name'=>$name,'stage'=>$stage,'channel_key'=>$channelKey,
+        'details'=>json_encode($details, JSON_THROW_ON_ERROR),'revision'=>(int)($old['revision'] ?? 0)+1];
+    try {
+        $result = db_tx(function () use ($id, $old, $data, $stage, $previousStage, $details, $name) {
+            $creatorId = $old['creator_id'] ?? null;
+            if (!$id) return ['id'=>db_insert('creator_prospects', $data),'creator_id'=>null];
+            if (!db_update('creator_prospects', $data, 'id=? AND revision=?', [$id, $old['revision']])) {
+                fail('This prospect changed. Reload before saving.', 409);
+            }
+            if ($stage === 'Activated' && $previousStage !== 'Activated') {
+                $platform = mb_substr($details['url'] ?: $details['market'], 0, 120);
+                $matching = $details['url']
+                    ? db_all('SELECT id FROM creators WHERE LOWER(platform)=LOWER(?)', [$platform])
+                    : db_all('SELECT id FROM creators WHERE LOWER(name)=LOWER(?)', [$name]);
+                if (count($matching) > 1) fail('Multiple tracking profiles match this prospect. Resolve the duplicate profiles before activating.', 409);
+                $creatorId = $matching[0]['id'] ?? null;
+                if ($creatorId) db_update('creators', ['status'=>'Active'], 'id=?', [$creatorId]);
+                else $creatorId = db_insert('creators', ['name'=>$name,'platform'=>$platform,'status'=>'Active']);
+                db_update('creator_prospects', ['creator_id'=>$creatorId], 'id=?', [$id]);
+            }
+            return ['id'=>$id,'creator_id'=>$creatorId];
+        });
+    } catch (PDOException $error) {
+        if ($channelKey && (string)$error->getCode() === '23000' && db_val('SELECT id FROM creator_prospects WHERE channel_key=?', [$channelKey])) {
+            fail('A prospect with this channel already exists.', 409);
+        }
+        throw $error;
+    }
+    log_activity('creator.prospect', 'creator_prospect', (int)$result['id'], $name . ' · ' . $event);
+    return $result + ['stage'=>$stage];
+};
+
 $routes['creators.list'] = function () {
     if (!can('creators.view') && !can('creators.manage')) fail('No access.', 403);
     $creators = [];
@@ -460,10 +606,10 @@ $routes['creators.save'] = function () {
     $name = str_in('name', 120);
     $platform = str_in('platform', 120);
     $photo = str_in('photo', 1000);
-    $status = (string)in('status', 'Pending');
+    $status = (string)in('status', 'Active');
     if (!$name || !$platform) fail('Enter a creator name and platform.');
     if (!valid_link($photo)) fail('Enter a valid photo URL.');
-    if (!in_array($status, ['Active', 'Inactive', 'Pending'], true)) fail('Choose a valid creator status.');
+    if (!in_array($status, ['Active', 'Inactive'], true)) fail('Choose a valid creator status.');
     $data = compact('name', 'platform', 'photo', 'status');
     if ($id) db_update('creators', $data, 'id=?', [$id]);
     else $id = db_insert('creators', $data);
@@ -476,7 +622,7 @@ $routes['creators.status'] = function () {
     need('creators.manage');
     $id = (int)in('id');
     $status = (string)in('status');
-    if (!in_array($status, ['Active', 'Inactive', 'Pending'], true)) fail('Choose a valid creator status.');
+    if (!in_array($status, ['Active', 'Inactive'], true)) fail('Choose a valid creator status.');
     if (!db_val('SELECT id FROM creators WHERE id=?', [$id])) fail('Creator not found.', 404);
     db_update('creators', ['status'=>$status], 'id=?', [$id]);
     log_activity('creator.status', 'creator', $id, 'Set creator status to ' . $status);

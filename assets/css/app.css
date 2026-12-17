@@ -755,3 +755,15 @@ dialog.tracker-day-detail { width: min(1100px, 94vw); }
 .creator-task-date-fields { flex-basis: 100%; }
 .creator-task-date-fields label { margin: 0; }
 .tracker-day-detail td a { overflow-wrap: anywhere; }
+
+.prospect-stages { margin-bottom: 18px; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+.prospect-stages button { text-align: left; padding: 12px; }
+.prospect-stages button[aria-pressed=true] { border-color: var(--teal); }
+.prospect-stages strong { display: block; font-size: 22px; margin-top: 4px; }
+.prospect-tools { margin-bottom: 16px; }
+.prospect-tools select, .prospect-tools input { width: auto; max-width: 100%; }
+.prospect-table { margin-top: 12px; }
+.prospect-table td { overflow-wrap: anywhere; }
+.prospect-actions { min-width: 145px; gap: 6px; }
+.prospect-actions button { padding: 5px 8px; }
+.prospect-fields { border: 0; margin: 0; padding: 0; min-width: 0; }

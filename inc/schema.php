@@ -10,7 +10,7 @@ require_once __DIR__ . '/customers.php';
 
 require_once __DIR__ . '/creators.php';
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 
 /** Upgrades an existing install in place (run automatically on first request after an update). */
 function migrate(): void
@@ -53,6 +53,9 @@ function migrate(): void
             $changed = 1;
         }
         if (!$changed) return;
+        if ($v < 13) {
+            db_exec("UPDATE creators SET status='Inactive' WHERE status='Pending'");
+        }
         if ($v < 12) {
             db_exec("UPDATE social_accounts SET next_sync=NULL WHERE run_id IS NOT NULL AND sync_status='syncing'");
         }
