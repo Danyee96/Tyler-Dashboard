@@ -8,7 +8,7 @@ require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/schema.php';
 require __DIR__ . '/inc/prospect_import.php';
 require __DIR__ . '/inc/prospect_analytics.php';
-if (($_GET['r'] ?? '') !== 'master.read') start_session();
+if (!in_array($_GET['r'] ?? '', ['master.read', 'master.route'], true)) start_session();
 security_headers();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -450,7 +450,14 @@ $routes['creators.prospects'] = function () {
     if (!can('creators.manage') && !can('creators.view')) fail('No access.', 403);
     $rows = db_all('SELECT id, name, stage, details, revision, creator_id FROM creator_prospects ORDER BY id DESC');
     foreach ($rows as &$row) $row['details'] = json_decode($row['details'], true, flags: JSON_THROW_ON_ERROR);
-    return ['prospects'=>$rows, 'markets'=>PROSPECT_MARKETS, 'checklist'=>PROSPECT_CHECKS, 'analytics_enabled'=>social_enabled()];
+    return ['prospects'=>$rows, 'markets'=>PROSPECT_MARKETS, 'checklist'=>PROSPECT_CHECKS, 'analytics_enabled'=>social_enabled(), 'analytics_interval_hours'=>social_interval()/3600];
+};
+
+$routes['creators.prospect_poll'] = function () {
+    require_write();
+    need('creators.manage');
+    session_write_close();
+    return ['processed'=>prospect_analytics_tick(1)];
 };
 
 $routes['creators.prospect_analytics'] = function () {
@@ -2013,9 +2020,9 @@ $routes['backup.import'] = function () {
 
 try {
     if ($CONFIG === null) fail('Not installed.', 503);
-    if (($_GET['r'] ?? '') === 'master.read') {
+    if (in_array($_GET['r'] ?? '', ['master.read', 'master.route'], true)) {
         require __DIR__ . '/inc/master-bridge.php';
-        $out = master_bridge_request($routes);
+        $out = $_GET['r'] === 'master.route' ? master_bridge_route($routes) : master_bridge_request($routes);
         echo json_encode(['ok'=>true, 'data'=>$out], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         exit;
     }

@@ -762,6 +762,7 @@ async function renderProspects() {
       <select id="prospect-market" aria-label="Market"><option value="">All markets</option>${prospectOptions(data.markets,prospectView.market)}</select>
       <input id="prospect-search" type="search" aria-label="Search prospects" placeholder="Search creators…" value="${esc(prospectView.search)}"></div>
       ${manage ? '<div class="row"><button id="sync-prospects">Sync all prospects</button><button id="import-prospects">Import spreadsheet</button><button class="primary" id="add-prospect">+ Add prospect</button></div>' : ''}</div>
+    ${data.analytics_enabled ? `<p class="prospect-sync-caption muted">Active prospects refresh every ${Number(data.analytics_interval_hours)} hours. On hold and denied prospects can be synced manually.</p>` : ''}
     <section class="card" id="prospect-results"></section>`;
   const draw = () => {
     const {stage,market,search} = prospectView;
@@ -787,14 +788,15 @@ async function renderProspects() {
         ${['Creator','Channel','Market','Subscribers',...fields.map(([,label])=>label),'Actions'].map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
         <tbody>${rows.map(row => {
           const details = row.details;
+          const scheduledSyncing = details.analytics_job?.started > Date.now()/1000 - 600 && details.analytics_job?.source === details.url;
           const actions = [...(prospectActions[row.stage] || [])];
           if (!['Activated','On Hold','Denied'].includes(row.stage)) actions.push(['hold','Hold'],['deny','Deny']);
-          return `<tr><td><strong>${esc(row.name)}</strong>${details.analytics_at ? `<small class="prospect-analytics-meta">Synced ${esc(details.analytics_at.slice(0,10))} · ${Number(details.analytics_sample || 0)} videos with views</small>` : ''}${details.analytics_error ? `<small class="prospect-analytics-meta overdue">${esc(details.analytics_error)}</small>` : ''}</td><td>${trackerLink(details.url) ?
+          return `<tr><td><strong>${esc(row.name)}</strong>${details.analytics_at ? `<small class="prospect-analytics-meta">Synced ${esc(details.analytics_at.slice(0,10))} · ${Number(details.analytics_sample || 0)} videos with views</small>` : ''}${scheduledSyncing ? '<small class="prospect-analytics-meta">Sync in progress…</small>' : ''}${details.analytics_error ? `<small class="prospect-analytics-meta overdue">${esc(details.analytics_error)}</small>` : ''}</td><td>${trackerLink(details.url) ?
             `<a href="${esc(details.url)}" target="_blank" rel="noopener noreferrer">Open channel ↗</a>` : '—'}</td>
             <td>${esc(details.market)}</td><td>${prospectCell(details,'subs',data.checklist)}</td>
             ${fields.map(([key])=>`<td>${prospectCell(details,key,data.checklist)}</td>`).join('')}
             <td><div class="row prospect-actions">${(manage ? actions : []).concat(row.creator_id ? [['tracking','Open Tracking']] : [], [['details','Details']])
-              .map(([action,label])=>`<button data-prospect-action="${action}" data-id="${Number(row.id)}">${label}</button>`).join('')}${manage && prospectAnalyticsSupported(row) ? `<button data-prospect-sync="${Number(row.id)}" ${!data.analytics_enabled || prospectBulkSync || prospectSyncing.has(String(row.id)) ? 'disabled' : ''}>${prospectSyncing.has(String(row.id)) ? 'Syncing…' : 'Sync analytics'}</button>` : ''}</div></td></tr>`;
+              .map(([action,label])=>`<button data-prospect-action="${action}" data-id="${Number(row.id)}">${label}</button>`).join('')}${manage && prospectAnalyticsSupported(row) ? `<button data-prospect-sync="${Number(row.id)}" ${!data.analytics_enabled || prospectBulkSync || prospectSyncing.has(String(row.id)) ? 'disabled' : ''}>${prospectSyncing.has(String(row.id)) ? 'Syncing…' : scheduledSyncing ? 'Check sync' : 'Sync analytics'}</button>` : ''}</div></td></tr>`;
         }).join('')}</tbody></table></div>` : '<p class="empty">No prospects match these filters.</p>'}`;
     $$('[data-prospect-sync]').forEach(button => button.onclick = () => syncProspects([rows.find(row => String(row.id) === button.dataset.prospectSync)]));
     $$('[data-prospect-action]').forEach(button => button.onclick = () => {
@@ -2599,6 +2601,19 @@ setInterval(async () => {
     // The next poll or cron pass can retry.
   }
 }, 15000);
+
+// The server cron handles unattended refreshes; an open admin session also advances due jobs.
+setInterval(async () => {
+  if (!can('creators.manage') || S.busy || prospectBulkSync || prospectSyncing.size ||
+      document.visibilityState !== 'visible' || $('dialog[open]')) return;
+  try {
+    const result = await post('creators.prospect_poll');
+    if (result.processed && S.page === 'creator-prospecting' && !$('dialog[open]') &&
+        !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) await render();
+  } catch (e) {
+    // A later scheduled pass can retry.
+  }
+}, 60000);
 
 (async function boot() {
   try {

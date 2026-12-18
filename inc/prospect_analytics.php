@@ -3,6 +3,27 @@ declare(strict_types=1);
 
 const PROSPECT_ANALYTICS_LIMIT = 40;
 
+function prospect_analytics_supported(string $url): bool
+{
+    return (bool)preg_match('~^https?://(?:www\.|m\.)?youtube\.com/(?:@[^/?#]+|channel/UC[A-Za-z0-9_-]{22}|watch)(?:/(?:videos|shorts|streams|featured))?/?(?:[?#].*)?$~iD', $url);
+}
+
+function prospect_analytics_due(array $details, int $time, int $interval): bool
+{
+    $source = $details['url'] ?? '';
+    if (!prospect_analytics_supported($source)) return false;
+    $last = strtotime($details['analytics_at'] ?? '') ?: 0;
+    $attempt = strtotime($details['analytics_attempt_at'] ?? '') ?: 0;
+    if (($details['analytics_attempt_source'] ?? $source) === $source && $attempt > $time - min($interval, 3600)) return false;
+    return ($details['analytics_source'] ?? $source) !== $source || $last <= $time - $interval;
+}
+
+function prospect_analytics_active(array $details, int $time): bool
+{
+    $job = $details['analytics_job'] ?? [];
+    return ($job['source'] ?? null) === ($details['url'] ?? '') && ($job['started'] ?? 0) >= $time - 600;
+}
+
 function prospect_analytics_account(string $url): array
 {
     $parts = parse_url($url);
@@ -72,8 +93,20 @@ function prospect_analytics_sync(array $row, bool $start): array
     $job = $details['analytics_job'] ?? [];
     $source = $details['url'] ?? '';
     if (($job['source'] ?? '') !== $source || ($job['started'] ?? 0) < time()-600) $job = [];
-    $account = prospect_analytics_account($job['url'] ?? $source);
-    if (!$job && !$start) return ['status'=>'idle'];
+    if (!$job && !$start) {
+        $status = !empty($details['analytics_error']) ? 'error' : (!empty($details['analytics_at']) ? 'done' : 'idle');
+        return ['status'=>$status, 'details'=>$details, 'revision'=>(int)$row['revision'], 'id'=>(int)$row['id']];
+    }
+    if (!$job) {
+        $details['analytics_attempt_at'] = gmdate('c');
+        $details['analytics_attempt_source'] = $source;
+    }
+    try { $account = prospect_analytics_account($job['url'] ?? $source); }
+    catch (InvalidArgumentException $e) {
+        unset($details['analytics_job']);
+        $details['analytics_error'] = $e->getMessage();
+        return ['status'=>'error'] + prospect_analytics_save($row, $details);
+    }
     if (!$job) {
         $details['analytics_job'] = ['url'=>$account['profile_url'], 'source'=>$source, 'started'=>time()];
         $claimed = prospect_analytics_save($row, $details);
@@ -105,11 +138,51 @@ function prospect_analytics_sync(array $row, bool $start): array
         if (!preg_match('/^[A-Za-z0-9_-]+$/D', $dataset)) throw new RuntimeException('Provider returned no dataset.');
         $rows = apify_request('GET', '/datasets/' . $dataset . '/items', null, ['clean'=>'true','limit'=>PROSPECT_ANALYTICS_LIMIT*2]);
         $details = array_replace($details, prospect_analytics_metrics($account, $rows, time()));
+        $details['analytics_source'] = $source;
         unset($details['analytics_job'], $details['analytics_error']);
         return ['status'=>'done'] + prospect_analytics_save($row, $details);
     } catch (RuntimeException $e) {
         unset($details['analytics_job']);
         $details['analytics_error'] = $e->getMessage();
         return ['status'=>'error'] + prospect_analytics_save($row, $details);
+    }
+}
+
+
+/** Collect in-flight jobs first, then start a bounded number of due prospects. */
+function prospect_analytics_tick(int $limit = 3): int
+{
+    if (!social_enabled()) return 0;
+    $lock = fopen(APP_ROOT . '/storage/prospect-analytics.lock', 'c');
+    if (!$lock) throw new RuntimeException('Could not open prospect sync lock.');
+    try {
+        if (!flock($lock, LOCK_EX | LOCK_NB)) return 0;
+        $time = time();
+        $active = [];
+        $due = [];
+        foreach (db_all('SELECT * FROM creator_prospects ORDER BY id') as $row) {
+            $details = json_decode($row['details'], true, flags: JSON_THROW_ON_ERROR);
+            if (prospect_analytics_active($details, $time)) $active[] = $row;
+            elseif (!in_array($row['stage'], ['Denied', 'On Hold'], true) && prospect_analytics_due($details, $time, social_interval())) {
+                $due[] = $row;
+            }
+        }
+        $processed = 0;
+        $running = count($active);
+        foreach (array_slice($active, 0, $limit) as $row) {
+            try {
+                $result = prospect_analytics_sync($row, false);
+                if ($result['status'] !== 'syncing') { $running--; $processed++; }
+            } catch (RuntimeException $e) {
+                // Another request may have edited or collected the same prospect.
+            }
+        }
+        foreach (array_slice($due, 0, max(0, $limit - $running)) as $row) {
+            try { prospect_analytics_sync($row, true); $processed++; }
+            catch (RuntimeException $e) { /* Retry on a later scheduler pass. */ }
+        }
+        return $processed;
+    } finally {
+        fclose($lock);
     }
 }

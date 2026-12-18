@@ -93,7 +93,7 @@ The sync requires PHP cURL, Apify credits, and actor access. Schedule the CLI wo
 */5 * * * * php /absolute/path/to/public_html/scripts/sync-social.php
 ```
 
-The worker starts due jobs and collects completed results. Admins can use **Sync now** to start a fresh sync whenever a profile is idle. Unlinking a profile hides it and keeps its snapshots for later relinking. Keep the Apify token in server configuration.
+The worker starts due jobs and collects completed results. It also refreshes YouTube prospect analytics on the same interval, with up to three prospect jobs in flight. On Hold and Denied prospects can still be refreshed manually. An open admin dashboard also advances due prospect jobs. Admins can use **Sync now** to start a fresh sync whenever a profile is idle. Unlinking a profile hides it and keeps its snapshots for later relinking. Keep the Apify token in server configuration.
 
 ## Added
 * **Logins, roles and permissions.** There is a Super Admin, Admins manage the team, and custom roles are possible.
@@ -132,3 +132,5 @@ Forgot the only Super Admin password? Open phpMyAdmin and run `UPDATE users SET 
 ### Master Dashboard integration
 
 The optional `api.php?r=master.read` route accepts read-only requests from Tyler's Master Dashboard. In the private `config.php` set `master_bridge.token_sha256` to the SHA-256 hex digest of the Master Dashboard's randomly generated 32-byte hex credential, and `master_bridge.viewer_email` to the existing active Toolkit user whose permissions should govern reads. The Master Dashboard sends the original credential over HTTPS. You can also put the two bridge keys in a PHP array returned by the ignored `storage/master-bridge.local.php` file. That file overrides the bridge settings in `config.php`. Without this configuration, the integration stays off. The integration does not grant Toolkit sign-in, write access, backups, or provider credentials.
+
+The Master Dashboard also embeds the current Toolkit interface through `master-view.php`. It reads data through the authenticated `master.route` bridge and obtains the navigation from the Toolkit itself. For new read endpoints, add their route to the allowlist in `inc/master-bridge.php`. Existing data and interface updates are available on reload without a Master Dashboard release.

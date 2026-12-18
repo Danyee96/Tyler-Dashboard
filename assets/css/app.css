@@ -839,3 +839,4 @@ dialog.prospect-dialog {
 
 .prospect-analytics-meta { display: block; margin-top: 5px; font-size: 11px; color: var(--muted); }
 .prospect-analytics-meta.overdue { color: var(--red); }
+.prospect-sync-caption { margin: -5px 0 14px; font-size: 12px; }

@@ -2,15 +2,28 @@
 declare(strict_types=1);
 require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/layout.php';
-start_session();
+$embedded = defined('TA_MASTER_VIEW');
 security_headers();
-
-$me = current_user();
-if (!$me) {
-    header('Location: login.php');
-    exit;
+if ($embedded) {
+    $parentOrigin = 'https://tracker.tylerhill.io';
+    if (in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true) &&
+        preg_match('/^127\.0\.0\.1:\d+$/', $_SERVER['HTTP_HOST'] ?? '')) {
+        $parentOrigin = 'http://127.0.0.1:8000';
+    }
+    header_remove('X-Frame-Options');
+    header("Content-Security-Policy: frame-ancestors $parentOrigin");
+    header('Cache-Control: no-store');
+    $ws = 'TA Toolkit';
+} else {
+    start_session();
+    $me = current_user();
+    if (!$me) {
+        header('Location: login.php');
+        exit;
+    }
+    $ws = setting('workspace_name', 'TA Toolkit');
 }
-$ws = setting('workspace_name', 'TA Toolkit');
+$assetVersion = $embedded ? filemtime(__DIR__ . '/assets/js/app.js') : APP_VERSION;
 ?><!doctype html>
 <html lang="en">
 <head>
@@ -20,19 +33,25 @@ $ws = setting('workspace_name', 'TA Toolkit');
 <meta name="csrf" content="<?= h(csrf_token()) ?>">
 <title><?= h($ws) ?> · Dashboard</title>
 <link rel="icon" href="assets/brand/ta-mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/css/app.css?v=<?= APP_VERSION ?>">
+<link rel="stylesheet" href="assets/css/app.css?v=<?= $embedded ? filemtime(__DIR__ . '/assets/css/app.css') : APP_VERSION ?>">
+<?php if ($embedded): ?>
+<style>
+.master-navigation-ready #sidebar, .master-navigation-ready #menutoggle { display: none; }
+.master-navigation-ready .app-main { margin-left: 0; }
+</style>
+<?php endif; ?>
 </head>
-<body>
+<body<?= $embedded ? ' class="master-embedded"' : '' ?>>
 <aside id="sidebar">
   <div class="brand"><?= brand_html() ?></div>
   <div class="workspace-tagline">Technical Analysis, Simplified</div>
   <nav class="nav" id="nav" aria-label="Main"></nav>
-  <div class="asidefoot">
+  <?php if (!$embedded): ?><div class="asidefoot">
     <form method="post" action="logout.php" style="margin-top:12px">
       <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
       <button class="wide">Sign out</button>
     </form>
-  </div>
+  </div><?php endif; ?>
 </aside>
 <button id="menutoggle" class="menutoggle" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
 <main class="app-main">
@@ -55,6 +74,10 @@ $ws = setting('workspace_name', 'TA Toolkit');
 </main>
 <div id="dialogs"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script src="assets/js/app.js?v=<?= APP_VERSION ?>"></script>
+<?php if ($embedded): ?>
+  <meta name="master-parent-origin" content="<?= h($parentOrigin) ?>">
+  <script src="assets/js/master-view.js?v=<?= filemtime(__DIR__ . '/assets/js/master-view.js') ?>"></script>
+<?php endif; ?>
+<script src="assets/js/app.js?v=<?= $assetVersion ?>"></script>
 </body>
 </html>

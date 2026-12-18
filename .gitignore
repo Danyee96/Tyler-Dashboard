@@ -5,3 +5,5 @@ storage/apify.local.php
 storage/master-bridge.local.php
 storage/apify-*
 .DS_Store
+
+storage/prospect-analytics.lock
