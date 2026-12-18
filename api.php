@@ -7,6 +7,7 @@ declare(strict_types=1);
 require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/schema.php';
 require __DIR__ . '/inc/prospect_import.php';
+require __DIR__ . '/inc/prospect_analytics.php';
 if (($_GET['r'] ?? '') !== 'master.read') start_session();
 security_headers();
 header('Content-Type: application/json; charset=utf-8');
@@ -449,7 +450,18 @@ $routes['creators.prospects'] = function () {
     if (!can('creators.manage') && !can('creators.view')) fail('No access.', 403);
     $rows = db_all('SELECT id, name, stage, details, revision, creator_id FROM creator_prospects ORDER BY id DESC');
     foreach ($rows as &$row) $row['details'] = json_decode($row['details'], true, flags: JSON_THROW_ON_ERROR);
-    return ['prospects'=>$rows, 'markets'=>PROSPECT_MARKETS, 'checklist'=>PROSPECT_CHECKS];
+    return ['prospects'=>$rows, 'markets'=>PROSPECT_MARKETS, 'checklist'=>PROSPECT_CHECKS, 'analytics_enabled'=>social_enabled()];
+};
+
+$routes['creators.prospect_analytics'] = function () {
+    require_write();
+    need('creators.manage');
+    if (!social_enabled()) fail('Connect Apify in Settings to fetch analytics.', 503);
+    $row = db_one('SELECT * FROM creator_prospects WHERE id=?', [int_in('id')]);
+    if (!$row) fail('Prospect not found.', 404);
+    session_write_close();
+    try { return prospect_analytics_sync($row, in('start') === true); }
+    catch (InvalidArgumentException | RuntimeException $e) { fail($e->getMessage()); }
 };
 
 $routes['creators.prospect_save'] = function () {

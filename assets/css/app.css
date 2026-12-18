@@ -830,3 +830,6 @@ dialog.prospect-dialog {
 .prospect-import-stages { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 8px; }
 .prospect-import-stages div { background: var(--surface); border-radius: 8px; padding: 8px; }
 .prospect-import-stages dd { font-weight: 700; margin: 4px 0 0; }
+
+.prospect-analytics-meta { display: block; margin-top: 5px; font-size: 11px; color: var(--muted); }
+.prospect-analytics-meta.overdue { color: var(--red); }

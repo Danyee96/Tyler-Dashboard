@@ -716,6 +716,9 @@ function editCreatorRecord(creator, mode, row = {}) {
 
 const prospectStages = ['Prospects','Outreach Ready','Reached Out','In Communications','Ready to Activate','Offer Sent','Onboarding','Activated','On Hold','Denied'];
 const prospectView = {stage:'Prospects', market:'', search:''};
+const prospectSyncing = new Set();
+let prospectBulkSync = false;
+const prospectAnalyticsSupported = row => /^https?:\/\/(?:www\.|m\.)?youtube\.com\/(?:@[^/?#]+|channel\/UC[A-Za-z0-9_-]{22}|watch)(?:\/(?:videos|shorts|streams|featured))?\/?(?:[?#].*)?$/i.test(row.details.url || '');
 const prospectOptions = (items, selected) => items.map(item =>
   `<option ${item === selected ? 'selected' : ''}>${esc(item)}</option>`).join('');
 const prospectFields = {
@@ -758,7 +761,7 @@ async function renderProspects() {
       <select id="prospect-stage" aria-label="Pipeline stage">${prospectOptions(prospectStages, prospectView.stage)}</select>
       <select id="prospect-market" aria-label="Market"><option value="">All markets</option>${prospectOptions(data.markets,prospectView.market)}</select>
       <input id="prospect-search" type="search" aria-label="Search prospects" placeholder="Search creators…" value="${esc(prospectView.search)}"></div>
-      ${manage ? '<div class="row"><button id="import-prospects">Import spreadsheet</button><button class="primary" id="add-prospect">+ Add prospect</button></div>' : ''}</div>
+      ${manage ? '<div class="row"><button id="sync-prospects">Sync all prospects</button><button id="import-prospects">Import spreadsheet</button><button class="primary" id="add-prospect">+ Add prospect</button></div>' : ''}</div>
     <section class="card" id="prospect-results"></section>`;
   const draw = () => {
     const {stage,market,search} = prospectView;
@@ -773,6 +776,12 @@ async function renderProspects() {
     const rows = data.prospects.filter(row => row.stage === stage && (!market || row.details.market === market) &&
       row.name.toLowerCase().includes(search.trim().toLowerCase()));
     const fields = prospectFields[stage];
+    const syncAll = $('#sync-prospects');
+    if (syncAll) {
+      syncAll.disabled = prospectBulkSync || prospectSyncing.size > 0 || !data.analytics_enabled || !data.prospects.some(prospectAnalyticsSupported);
+      syncAll.textContent = prospectBulkSync ? `Syncing… (${prospectSyncing.size} remaining)` : 'Sync all prospects';
+      syncAll.title = data.analytics_enabled ? 'Fetch analytics for all YouTube channel prospects' : 'Connect Apify in Settings';
+    }
     $('#prospect-results').innerHTML = `<div class="row between"><h2>${stage}</h2><span class="muted">${rows.length} ${rows.length === 1 ? 'creator' : 'creators'}</span></div>
       ${rows.length ? `<div class="tablewrap"><table class="grid prospect-table"><thead><tr>
         ${['Creator','Channel','Market','Subscribers',...fields.map(([,label])=>label),'Actions'].map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
@@ -780,19 +789,63 @@ async function renderProspects() {
           const details = row.details;
           const actions = [...(prospectActions[row.stage] || [])];
           if (!['Activated','On Hold','Denied'].includes(row.stage)) actions.push(['hold','Hold'],['deny','Deny']);
-          return `<tr><td><strong>${esc(row.name)}</strong></td><td>${trackerLink(details.url) ?
+          return `<tr><td><strong>${esc(row.name)}</strong>${details.analytics_at ? `<small class="prospect-analytics-meta">Synced ${esc(details.analytics_at.slice(0,10))} · ${Number(details.analytics_sample || 0)} videos with views</small>` : ''}${details.analytics_error ? `<small class="prospect-analytics-meta overdue">${esc(details.analytics_error)}</small>` : ''}</td><td>${trackerLink(details.url) ?
             `<a href="${esc(details.url)}" target="_blank" rel="noopener noreferrer">Open channel ↗</a>` : '—'}</td>
             <td>${esc(details.market)}</td><td>${prospectCell(details,'subs',data.checklist)}</td>
             ${fields.map(([key])=>`<td>${prospectCell(details,key,data.checklist)}</td>`).join('')}
             <td><div class="row prospect-actions">${(manage ? actions : []).concat(row.creator_id ? [['tracking','Open Tracking']] : [], [['details','Details']])
-              .map(([action,label])=>`<button data-prospect-action="${action}" data-id="${Number(row.id)}">${label}</button>`).join('')}</div></td></tr>`;
+              .map(([action,label])=>`<button data-prospect-action="${action}" data-id="${Number(row.id)}">${label}</button>`).join('')}${manage && prospectAnalyticsSupported(row) ? `<button data-prospect-sync="${Number(row.id)}" ${!data.analytics_enabled || prospectBulkSync || prospectSyncing.has(String(row.id)) ? 'disabled' : ''}>${prospectSyncing.has(String(row.id)) ? 'Syncing…' : 'Sync analytics'}</button>` : ''}</div></td></tr>`;
         }).join('')}</tbody></table></div>` : '<p class="empty">No prospects match these filters.</p>'}`;
+    $$('[data-prospect-sync]').forEach(button => button.onclick = () => syncProspects([rows.find(row => String(row.id) === button.dataset.prospectSync)]));
     $$('[data-prospect-action]').forEach(button => button.onclick = () => {
       const row = rows.find(record => String(record.id) === button.dataset.id);
       if (button.dataset.prospectAction === 'tracking') return openProspectCreator(row.creator_id);
       prospectDialog(data, row, button.dataset.prospectAction, button.textContent);
     });
   };
+  async function syncProspects(rows, bulk = false) {
+    if (!rows.length || prospectBulkSync || rows.some(row => prospectSyncing.has(String(row.id)))) return;
+    if (bulk && !await confirmBox('Sync all prospects?', `Fetch public YouTube analytics for ${rows.length} creators using the connected Apify account. This uses API credits.`, 'Sync all', false)) return;
+    prospectBulkSync = bulk;
+    rows.forEach(row => prospectSyncing.add(String(row.id)));
+    draw();
+    let completed = 0;
+    let failed = 0;
+    const queue = [...rows];
+    const worker = async () => {
+      while (queue.length) {
+        const row = queue.shift();
+        try {
+          let result = await post('creators.prospect_analytics', {id:row.id,start:true});
+          for (let attempt = 0; result.status === 'syncing' && attempt < 72; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 5000));
+            result = await post('creators.prospect_analytics', {id:row.id,start:false});
+          }
+          if (result.details) Object.assign(row, result);
+          if (result.status === 'done') completed++;
+          else {
+            failed++;
+            if (!bulk) toast(result.details?.analytics_error || 'Sync is still pending. Try again to check progress.', {error:true});
+          }
+        } catch (error) {
+          failed++;
+          if (!bulk) toast(error.message, {error:true});
+        } finally {
+          prospectSyncing.delete(String(row.id));
+          if (S.page === 'creator-prospecting') {
+            if ($('#sync-prospects') === syncAll) draw();
+            else refresh();
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({length:Math.min(3,rows.length)}, worker));
+    prospectBulkSync = false;
+    if (bulk || completed) toast(`${completed} synced · ${failed} unsuccessful`, {error:failed > 0});
+    if (S.page === 'creator-prospecting') refresh();
+  }
+  const syncAll = $('#sync-prospects');
+  if (syncAll) syncAll.onclick = () => syncProspects(data.prospects.filter(prospectAnalyticsSupported), true);
   $('#prospect-stage').onchange = event => { prospectView.stage = event.target.value; draw(); };
   $('#prospect-market').onchange = event => { prospectView.market = event.target.value; draw(); };
   $('#prospect-search').oninput = event => { prospectView.search = event.target.value; draw(); };
