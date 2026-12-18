@@ -6,6 +6,7 @@
 declare(strict_types=1);
 require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/schema.php';
+require __DIR__ . '/inc/prospect_import.php';
 if (($_GET['r'] ?? '') !== 'master.read') start_session();
 security_headers();
 header('Content-Type: application/json; charset=utf-8');
@@ -417,6 +418,33 @@ function prospect_number(string $field, int $max, bool $decimal = false): int|fl
     return $decimal ? (float)$value : (int)$value;
 }
 
+$routes['creators.prospect_import'] = function () {
+    require_write();
+    need('creators.manage');
+    $file = $_FILES['sheet'] ?? null;
+    if (!$file || $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) fail('Choose a spreadsheet within the server upload limit.');
+    if ($file['size'] > 5 * 1024 * 1024) fail('Choose a spreadsheet smaller than 5 MB.');
+    $extension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+    $stage = str_in('stage', 24) ?: 'Prospects';
+    try {
+        $parsed = prospect_import_rows($file['tmp_name'], $extension, $stage);
+    } catch (InvalidArgumentException $e) {
+        fail($e->getMessage());
+    }
+    $digest = hash('sha256', hash_file('sha256', $file['tmp_name']) . ':' . $extension . ':' . $stage);
+    $summary = ['valid'=>count($parsed['records']),'invalid'=>count($parsed['errors']),
+        'errors'=>array_slice($parsed['errors'],0,30),'digest'=>$digest];
+    if (in('mode') !== 'apply') return $summary + prospect_import_save($parsed['records'], false);
+    if (!$parsed['records'] || !hash_equals($digest, str_in('digest',64))) fail('Preview the spreadsheet before importing it.');
+    $counts = db_tx(function () use ($parsed) {
+        db_exec("UPDATE settings SET svalue=svalue WHERE skey='schema_version'");
+        $counts = prospect_import_save($parsed['records'], true);
+        log_activity('creator.prospect_import', 'settings', null, 'Imported creator prospects · ' . $counts['added'] . ' added');
+        return $counts;
+    });
+    return $summary + $counts;
+};
+
 $routes['creators.prospects'] = function () {
     if (!can('creators.manage') && !can('creators.view')) fail('No access.', 403);
     $rows = db_all('SELECT id, name, stage, details, revision, creator_id FROM creator_prospects ORDER BY id DESC');
@@ -449,7 +477,7 @@ $routes['creators.prospect_save'] = function () {
         if (!valid_link($details['url'])) fail('Enter a valid channel URL.');
         if (!in_array($details['market'], PROSPECT_MARKETS, true)) fail('Choose a market.');
         if (!in_array($details['priority'], ['', 'High', 'Medium', 'Low'], true)) fail('Choose a priority.');
-        $channelKey = $details['url'] ? hash('sha256', strtolower(rtrim(preg_replace('~^https?://(?:www\.)?~i', '', $details['url']), '/'))) : null;
+        $channelKey = prospect_channel_key($details['url']);
         foreach (['subs','views'] as $key) $details[$key] = prospect_number($key, 999999999999);
         foreach (['ask','retainer'] as $key) $details[$key] = prospect_number($key, 999999999, true);
         $details['commission'] = prospect_number('commission', 100, true);

@@ -758,7 +758,7 @@ async function renderProspects() {
       <select id="prospect-stage" aria-label="Pipeline stage">${prospectOptions(prospectStages, prospectView.stage)}</select>
       <select id="prospect-market" aria-label="Market"><option value="">All markets</option>${prospectOptions(data.markets,prospectView.market)}</select>
       <input id="prospect-search" type="search" aria-label="Search prospects" placeholder="Search creators…" value="${esc(prospectView.search)}"></div>
-      ${manage ? '<button class="primary" id="add-prospect">+ Add prospect</button>' : ''}</div>
+      ${manage ? '<div class="row"><button id="import-prospects">Import spreadsheet</button><button class="primary" id="add-prospect">+ Add prospect</button></div>' : ''}</div>
     <section class="card" id="prospect-results"></section>`;
   const draw = () => {
     const {stage,market,search} = prospectView;
@@ -798,7 +798,56 @@ async function renderProspects() {
   $('#prospect-search').oninput = event => { prospectView.search = event.target.value; draw(); };
   const add = $('#add-prospect');
   if (add) add.onclick = () => prospectDialog(data, null, 'details', 'Add prospect');
+  const importButton = $('#import-prospects');
+  if (importButton) importButton.onclick = openProspectImport;
   draw();
+}
+
+function openProspectImport() {
+  const dialog = openDialog(`<form><div class="dlghead"><h2>Import prospects</h2>
+      <button type="button" class="iconbtn" data-close aria-label="Close">✕</button></div>
+    <p class="muted">Upload an Excel workbook or CSV. Recognized worksheet names and stage columns determine the pipeline stage. Existing prospects are skipped.</p>
+    <label>Spreadsheet<input name="sheet" type="file" accept=".xlsx,.csv" required></label>
+    <label>Default stage for unrecognized tabs<select name="stage">${prospectOptions(prospectStages.filter(stage=>stage !== 'Activated'),'Prospects')}</select></label>
+    <a class="published-source" href="data:text/csv;charset=utf-8,Creator%20name%2CChannel%20URL%2CMarket%2CSubscribers%2CAverage%20views%2CContact%20method%2CNotes%2CStage%0A" download="creator-prospects-template.csv">Download CSV template ↓</a>
+    <div id="prospect-import-result" aria-live="polite"></div>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Preview import</button></div></form>`, {cls:'wide'});
+  const form = $('form',dialog), submit = $('button[type=submit]',form), result = $('#prospect-import-result',dialog);
+  let preview = null;
+  form.onchange = () => {
+    preview = null;
+    result.innerHTML = '';
+    submit.textContent = 'Preview import';
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const body = new FormData(form);
+    if (preview) { body.set('mode','apply'); body.set('digest',preview.digest); }
+    const controls = $$('input,select,button', form);
+    controls.forEach(control => control.disabled = true);
+    try {
+      const data = await post('creators.prospect_import', body);
+      if (preview) {
+        dialog.close();
+        toast(`${data.added} prospects imported · ${data.duplicates} duplicates skipped`);
+        prospectView.stage = 'Prospects';
+        prospectView.market = '';
+        prospectView.search = '';
+        refresh();
+        return;
+      }
+      preview = data.added ? data : null;
+      result.innerHTML = `<div class="notice"><strong>${data.added} to add · ${data.duplicates} duplicates · ${data.invalid} invalid</strong>
+        <dl class="prospect-import-stages">${Object.entries(data.stages).map(([stage,count])=>`<div><dt>${esc(stage)}</dt><dd>${count}</dd></div>`).join('')}</dl>
+        ${data.errors.length ? `<ul>${data.errors.map(error=>`<li>${esc(error.sheet)} · Row ${error.row}: ${esc(error.message)}</li>`).join('')}</ul>` : ''}
+        ${data.added ? 'Review the stage totals, then import.' : 'There are no new valid prospects to import.'}</div>`;
+      submit.textContent = preview ? 'Import prospects' : 'Preview import';
+    } catch (error) {
+      result.textContent = error.message;
+    } finally {
+      controls.forEach(control => control.disabled = false);
+    }
+  };
 }
 
 function openProspectCreator(id) {
@@ -814,16 +863,22 @@ function prospectDialog(data, row, action, title) {
   const number = (key,label,step='1',max='') => field(key,label,'number',`min="0" step="${step}" ${max ? `max="${max}"` : ''}`);
   let fields = '';
   if (action === 'details') {
-    fields = `<div class="formgrid">${field('name','Creator name','text','required maxlength="120"',row?.name)}
-      ${field('url','Channel URL','url','maxlength="1000"')}
+    fields = `<section class="prospect-form-section"><h3>Creator details</h3><div class="formgrid">
+      ${field('name','Creator name','text','required maxlength="120"',row?.name)}
+      ${field('url','Channel URL','url','maxlength="1000" placeholder="https://youtube.com/@channel"')}
       <label>Market<select name="market">${prospectOptions(data.markets,d.market || 'Unspecified')}</select></label>
-      ${number('subs','Subscribers')}${number('views','Average views')}${field('frequency','Posting frequency')}
-      ${field('contact','Contact method / address')}${field('criteria','Criteria review')}
-      ${field('meeting','Meeting date','date')}${number('ask','Retainer ask (USD)','0.01')}${field('next','Next step')}
-      ${number('retainer','Proposed retainer (USD)','0.01')}${number('commission','Commission (%)','0.01','100')}
+      ${field('contact','Contact method / address')}
+      ${number('subs','Subscribers')}${number('views','Average views')}</div></section>
+      <section class="prospect-form-section"><h3>Qualification</h3><div class="formgrid">
+      ${field('frequency','Posting frequency')}${field('criteria','Criteria review')}
       <label>Priority<select name="priority"><option value="">Not set</option>${prospectOptions(['High','Medium','Low'],d.priority)}</select></label>
-      ${field('target','Target activation date','date')}${field('nextFollow','Next follow-up date','date')}</div>
-      <label>Notes<textarea name="notes" maxlength="5000">${esc(d.notes)}</textarea></label>
+      ${field('next','Next step')}</div></section>
+      <details class="prospect-form-section" ${row && ['meeting','ask','retainer','commission','target','nextFollow'].some(key=>d[key] != null && d[key] !== '') ? 'open' : ''}>
+      <summary>Outreach and partnership terms</summary><div class="formgrid">
+      ${field('meeting','Meeting date','date')}${field('nextFollow','Next follow-up date','date')}
+      ${number('ask','Retainer ask (USD)','0.01')}${number('retainer','Proposed retainer (USD)','0.01')}
+      ${number('commission','Commission (%)','0.01','100')}${field('target','Target activation date','date')}</div></details>
+      <section class="prospect-form-section"><label>Notes<textarea name="notes" maxlength="5000">${esc(d.notes)}</textarea></label></section>
       ${row ? `<details class="section"><summary>Activity history</summary><ul>${[...(d.history || [])].reverse().map(event=>`<li>${esc(event)}</li>`).join('')}</ul></details>` : ''}`;
   } else if (['contact','follow'].includes(action)) {
     fields = field('date', action === 'contact' ? 'Outreach date' : 'Contact date','date','required',today) +
@@ -847,7 +902,7 @@ function prospectDialog(data, row, action, title) {
     <div class="actions"><button type="button" data-close>${manage ? 'Cancel' : 'Close'}</button>
     ${manage ? `<button class="primary" type="submit">${action === 'onboard' ? 'Save checklist' : action === 'details' ? (row ? 'Save changes' : 'Add prospect') : 'Confirm'}</button>
       ${action === 'onboard' ? '<button type="submit" value="activate">Activate creator</button>' : ''}` : ''}</div>
-    </form>`, {cls:'wide'});
+    </form>`, {cls:action === 'details' ? 'wide prospect-dialog' : 'wide'});
   const form = $('form',dialog);
   if (!manage) return;
   form.onsubmit = async event => {

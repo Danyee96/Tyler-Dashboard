@@ -767,3 +767,15 @@ dialog.tracker-day-detail { width: min(1100px, 94vw); }
 .prospect-actions { min-width: 145px; gap: 6px; }
 .prospect-actions button { padding: 5px 8px; }
 .prospect-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+dialog.prospect-dialog { width: min(760px, 94vw); max-height: 90dvh; }
+.prospect-dialog .prospect-form-section { padding: 14px 0; border-top: 1px solid var(--line); }
+.prospect-dialog .prospect-form-section h3, .prospect-dialog .prospect-form-section summary { color: var(--text); font-weight: 650; margin: 0 0 10px; }
+.prospect-dialog .prospect-form-section summary { cursor: pointer; }
+.prospect-dialog .formgrid { gap: 12px; }
+.prospect-dialog .formgrid label, .prospect-dialog .prospect-form-section > label { margin: 0; }
+.prospect-dialog .formgrid input, .prospect-dialog .formgrid select, .prospect-dialog textarea { margin-top: 5px; }
+.prospect-dialog .actions { position: sticky; bottom: 0; background: var(--panel); padding: 12px 0 4px; margin-top: 6px; border-top: 1px solid var(--line); }
+.prospect-import-stages { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 8px; }
+.prospect-import-stages div { background: var(--surface); border-radius: 8px; padding: 8px; }
+.prospect-import-stages dd { font-weight: 700; margin: 4px 0 0; }
