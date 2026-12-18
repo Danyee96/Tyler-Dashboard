@@ -768,14 +768,65 @@ dialog.tracker-day-detail { width: min(1100px, 94vw); }
 .prospect-actions button { padding: 5px 8px; }
 .prospect-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 
-dialog.prospect-dialog { width: min(760px, 94vw); max-height: 90dvh; }
-.prospect-dialog .prospect-form-section { padding: 14px 0; border-top: 1px solid var(--line); }
-.prospect-dialog .prospect-form-section h3, .prospect-dialog .prospect-form-section summary { color: var(--text); font-weight: 650; margin: 0 0 10px; }
-.prospect-dialog .prospect-form-section summary { cursor: pointer; }
-.prospect-dialog .formgrid { gap: 12px; }
-.prospect-dialog .formgrid label, .prospect-dialog .prospect-form-section > label { margin: 0; }
-.prospect-dialog .formgrid input, .prospect-dialog .formgrid select, .prospect-dialog textarea { margin-top: 5px; }
-.prospect-dialog .actions { position: sticky; bottom: 0; background: var(--panel); padding: 12px 0 4px; margin-top: 6px; border-top: 1px solid var(--line); }
+dialog.prospect-dialog {
+  width: min(780px, 94vw);
+  max-height: 90dvh;
+  padding: 0;
+  overflow: hidden;
+  background: var(--panel-gradient);
+}
+.prospect-dialog form { display: flex; flex-direction: column; max-height: 89dvh; }
+.prospect-dialog .dlghead {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; padding: 20px 24px; border-bottom: 1px solid var(--line);
+}
+.prospect-dialog .dlghead h2 { font-size: 23px; line-height: 1.2; }
+.prospect-dialog .prospect-close {
+  width: 34px; height: 34px; padding: 0; font-size: 24px; line-height: 1;
+  color: var(--muted); background: var(--surface-raised); flex-shrink: 0;
+}
+.prospect-dialog .prospect-fields { padding: 18px 24px; overflow-y: auto; min-height: 0; }
+.prospect-dialog .prospect-form-section {
+  padding: 16px; margin: 0 0 12px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 14px;
+}
+.prospect-dialog .prospect-form-section:last-child { margin-bottom: 0; }
+.prospect-dialog .prospect-form-section h3 {
+  color: var(--text); font-size: 15px; font-weight: 680; margin: 0 0 14px;
+}
+.prospect-dialog .prospect-form-section summary {
+  display: flex; align-items: center; gap: 10px; color: var(--text);
+  font-weight: 650; cursor: pointer; list-style: none;
+}
+.prospect-dialog summary::-webkit-details-marker { display: none; }
+.prospect-dialog .prospect-optional { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 500; }
+.prospect-dialog .prospect-chevron {
+  width: 9px; height: 9px; border-right: 2px solid var(--teal);
+  border-bottom: 2px solid var(--teal); transform: rotate(45deg);
+  margin: 0 3px 4px 4px; flex-shrink: 0;
+}
+.prospect-dialog details[open] .prospect-chevron { transform: rotate(225deg); margin-bottom: 0; }
+.prospect-dialog details[open] .formgrid { margin-top: 16px; }
+.prospect-dialog .formgrid { gap: 12px 14px; }
+.prospect-dialog .formgrid label, .prospect-dialog .prospect-form-section > label { margin: 0; font-weight: 550; }
+.prospect-dialog .formgrid input, .prospect-dialog .formgrid select, .prospect-dialog textarea {
+  margin-top: 6px; background: var(--panel); border-color: var(--line-strong);
+}
+.prospect-dialog input:focus, .prospect-dialog select:focus, .prospect-dialog textarea:focus {
+  outline: none;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(96, 234, 213, .12);
+}
+.prospect-dialog textarea { min-height: 76px; resize: vertical; }
+.prospect-dialog .actions {
+  flex-shrink: 0; background: var(--panel); padding: 14px 24px; margin: 0;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 720px) {
+  .prospect-dialog .dlghead, .prospect-dialog .actions { padding: 14px 16px; }
+  .prospect-dialog .prospect-fields { padding: 12px; }
+  .prospect-dialog .prospect-form-section { padding: 12px; }
+}
 .prospect-import-stages { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 8px; }
 .prospect-import-stages div { background: var(--surface); border-radius: 8px; padding: 8px; }
 .prospect-import-stages dd { font-weight: 700; margin: 4px 0 0; }

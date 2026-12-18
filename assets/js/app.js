@@ -864,21 +864,21 @@ function prospectDialog(data, row, action, title) {
   let fields = '';
   if (action === 'details') {
     fields = `<section class="prospect-form-section"><h3>Creator details</h3><div class="formgrid">
-      ${field('name','Creator name','text','required maxlength="120"',row?.name)}
+      ${field('name','Creator name','text','required maxlength="120" autofocus placeholder="Enter creator name"',row?.name)}
       ${field('url','Channel URL','url','maxlength="1000" placeholder="https://youtube.com/@channel"')}
       <label>Market<select name="market">${prospectOptions(data.markets,d.market || 'Unspecified')}</select></label>
-      ${field('contact','Contact method / address')}
+      ${field('contact','Contact method / address','text','placeholder="Email, Telegram or other contact"')}
       ${number('subs','Subscribers')}${number('views','Average views')}</div></section>
       <section class="prospect-form-section"><h3>Qualification</h3><div class="formgrid">
-      ${field('frequency','Posting frequency')}${field('criteria','Criteria review')}
+      ${field('frequency','Posting frequency','text','placeholder="e.g. 3 videos per week"')}${field('criteria','Criteria review','text','placeholder="Review audience and content fit"')}
       <label>Priority<select name="priority"><option value="">Not set</option>${prospectOptions(['High','Medium','Low'],d.priority)}</select></label>
       ${field('next','Next step')}</div></section>
       <details class="prospect-form-section" ${row && ['meeting','ask','retainer','commission','target','nextFollow'].some(key=>d[key] != null && d[key] !== '') ? 'open' : ''}>
-      <summary>Outreach and partnership terms</summary><div class="formgrid">
+      <summary><span>Outreach and partnership terms</span><span class="prospect-optional">Optional</span><span class="prospect-chevron" aria-hidden="true"></span></summary><div class="formgrid">
       ${field('meeting','Meeting date','date')}${field('nextFollow','Next follow-up date','date')}
       ${number('ask','Retainer ask (USD)','0.01')}${number('retainer','Proposed retainer (USD)','0.01')}
       ${number('commission','Commission (%)','0.01','100')}${field('target','Target activation date','date')}</div></details>
-      <section class="prospect-form-section"><label>Notes<textarea name="notes" maxlength="5000">${esc(d.notes)}</textarea></label></section>
+      <section class="prospect-form-section"><label>Notes<textarea name="notes" maxlength="5000" placeholder="Add context, observations or next steps…">${esc(d.notes)}</textarea></label></section>
       ${row ? `<details class="section"><summary>Activity history</summary><ul>${[...(d.history || [])].reverse().map(event=>`<li>${esc(event)}</li>`).join('')}</ul></details>` : ''}`;
   } else if (['contact','follow'].includes(action)) {
     fields = field('date', action === 'contact' ? 'Outreach date' : 'Contact date','date','required',today) +
@@ -897,13 +897,14 @@ function prospectDialog(data, row, action, title) {
   } else {
     fields = `<p>${esc(row.name)}</p>`;
   }
-  const dialog = openDialog(`<form><div class="dlghead"><h2>${esc(action === 'details' && row ? row.name : title)}</h2></div>
+  const dialog = openDialog(`<form><div class="dlghead"><h2 id="prospect-dialog-title">${esc(action === 'details' && row ? row.name : title)}</h2>${action === 'details' ? '<button type="button" class="prospect-close" data-close aria-label="Close dialog">×</button>' : ''}</div>
     <fieldset class="prospect-fields" ${manage ? '' : 'disabled'}>${fields}</fieldset>
     <div class="actions"><button type="button" data-close>${manage ? 'Cancel' : 'Close'}</button>
     ${manage ? `<button class="primary" type="submit">${action === 'onboard' ? 'Save checklist' : action === 'details' ? (row ? 'Save changes' : 'Add prospect') : 'Confirm'}</button>
       ${action === 'onboard' ? '<button type="submit" value="activate">Activate creator</button>' : ''}` : ''}</div>
     </form>`, {cls:action === 'details' ? 'wide prospect-dialog' : 'wide'});
   const form = $('form',dialog);
+  dialog.setAttribute('aria-labelledby', 'prospect-dialog-title');
   if (!manage) return;
   form.onsubmit = async event => {
     event.preventDefault();
