@@ -951,7 +951,7 @@ function prospectDialog(data, row, action, title) {
     fields = `<p>${esc(row.name)}</p>`;
   }
   const dialog = openDialog(`<form><div class="dlghead"><h2 id="prospect-dialog-title">${esc(action === 'details' && row ? row.name : title)}</h2>${action === 'details' ? '<button type="button" class="prospect-close" data-close aria-label="Close dialog">×</button>' : ''}</div>
-    <fieldset class="prospect-fields" ${manage ? '' : 'disabled'}>${fields}</fieldset>
+    <div class="prospect-scroll"><fieldset class="prospect-fields" ${manage ? '' : 'disabled'}>${fields}</fieldset></div>
     <div class="actions"><button type="button" data-close>${manage ? 'Cancel' : 'Close'}</button>
     ${manage ? `<button class="primary" type="submit">${action === 'onboard' ? 'Save checklist' : action === 'details' ? (row ? 'Save changes' : 'Add prospect') : 'Confirm'}</button>
       ${action === 'onboard' ? '<button type="submit" value="activate">Activate creator</button>' : ''}` : ''}</div>
