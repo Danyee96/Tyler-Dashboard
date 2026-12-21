@@ -145,13 +145,13 @@ const PAGES = {
   platforms: { label: 'Platforms & templates', ic: '⚙', perm: 'platforms.manage', title: 'Platforms & templates.', sub: 'Channels, content types, and default Social Tracking targets.' },
   activity: { label: 'Activity log', ic: '☰', perm: 'activity.view', title: 'Activity log.', sub: 'Every change, who made it and when.' },
   data: { label: 'Backup & import', ic: '⇅', perm: ['backup.export', 'backup.import'], title: 'Backup & import.', sub: 'Export everything, or bring in a backup from the old browser dashboard.' },
-  apify: { label: 'Apify', title: 'Apify', sub: 'View the credential used for social sync.', superadmin: true },
+  apify: { label: 'Apify', title: 'Apify', sub: 'Manage the credential used for social sync.', adminOnly: true },
   profile: { label: 'My profile', ic: '◎', perm: null, title: 'My profile.', sub: 'Your details and password.' },
 };
 const allowed = k => {
   const page = PAGES[k];
   if (!page) return false;
-  if (page.superadmin) return S.me.role.slug === 'superadmin';
+  if (page.adminOnly) return ['admin', 'superadmin'].includes(S.me.role.slug);
   return page.perm === null || (Array.isArray(page.perm) ? page.perm.some(can) : can(page.perm));
 };
 const settingsPages = ['team', 'roles', 'platforms', 'data', 'apify', 'profile'];
@@ -2490,15 +2490,30 @@ async function renderApifySettings() {
   if (S.page !== 'apify') return;
   $('#view').innerHTML = `<section class="card apify-settings">
     <div class="row between"><h2>Apify API token</h2><span class="pill">${status.configured ? 'Connected' : 'Not connected'}</span></div>
-    ${status.configured ? `<label for="settings-apify-token">Current token</label>
+    ${status.configured && status.can_reveal ? `<label for="settings-apify-token">Current token</label>
       <div class="row apify-token-row"><input id="settings-apify-token" type="password" placeholder="••••••••••••" readonly autocomplete="off">
         <button type="button" id="settings-apify-reveal" aria-controls="settings-apify-token" aria-expanded="false">Reveal</button></div>`
-      : '<p class="muted">Connect Apify in Socials to enable social sync.</p><button type="button" id="settings-apify-connect">Open Socials</button>'}
+      : ''}
+    <form id="settings-apify-form">
+      <label for="settings-apify-new-token">${status.configured ? 'New API token' : 'API token'}</label>
+      <div class="row apify-token-row"><input id="settings-apify-new-token" name="token" type="password" required maxlength="250" autocomplete="off">
+        <button class="primary" type="submit">${status.configured ? 'Update token' : 'Connect Apify'}</button></div>
+    </form>
   </section>`;
-  if (!status.configured) {
-    $('#settings-apify-connect').onclick = () => go('socials');
-    return;
-  }
+  const form = $('#settings-apify-form');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const submit = event.submitter;
+    submit.disabled = true;
+    const result = await act('socials.connect', {token: form.elements.token.value}, status.configured ? 'Apify token updated' : 'Apify connected');
+    if (!form.isConnected) return;
+    submit.disabled = false;
+    if (result) {
+      form.reset();
+      await renderApifySettings();
+    }
+  };
+  if (!status.configured || !status.can_reveal) return;
   const input = $('#settings-apify-token'), reveal = $('#settings-apify-reveal');
   reveal.onclick = async () => {
     if (input.type === 'text') {

@@ -1397,20 +1397,21 @@ $routes['socials.calendar'] = function () {
 
 $routes['socials.connect'] = function () {
     require_write();
-    if (!is_superadmin()) fail('Only the Super Admin can configure Apify.', 403);
-    if (social_enabled()) fail('Apify is already configured.', 409);
+    if (!in_array(me()['role_slug'], ['admin', 'superadmin'], true)) fail('Only admins can configure Apify.', 403);
+    $replacing = social_enabled();
     try {
         social_connect_provider(str_in('token', 250));
     } catch (RuntimeException $e) {
         fail($e->getMessage());
     }
-    log_activity('social.configure', 'social', null, 'Connected Apify for social analytics');
+    log_activity('social.configure', 'social', null, $replacing ? 'Updated the Apify token' : 'Connected Apify for social analytics');
     return [];
 };
 
 $routes['socials.token'] = function () {
+    if (!in_array(me()['role_slug'], ['admin', 'superadmin'], true)) fail('Only admins can access Apify settings.', 403);
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') return ['configured'=>social_enabled(), 'can_reveal'=>is_superadmin()];
     if (!is_superadmin()) fail('Only the Super Admin can view the Apify token.', 403);
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') return ['configured'=>social_enabled()];
     require_write();
     $token = trim((string)social_config()['token']);
     if ($token === '') fail('Apify is not connected.', 404);

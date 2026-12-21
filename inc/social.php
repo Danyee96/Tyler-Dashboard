@@ -65,8 +65,9 @@ function social_config(): array
 {
     $config = cfg('apify', []);
     $config['token'] = trim((string)($config['token'] ?? '')) ?: trim((string)getenv('TA_SOCIAL_APIFY_TOKEN'));
-    if ($config['token'] === '' && is_file(APP_ROOT . '/storage/apify.local.php')) {
-        $config['token'] = (string)require APP_ROOT . '/storage/apify.local.php';
+    if (is_file(APP_ROOT . '/storage/apify.local.php')) {
+        $saved = trim((string)require APP_ROOT . '/storage/apify.local.php');
+        if ($saved !== '') $config['token'] = $saved;
     }
     return $config;
 }
@@ -171,6 +172,7 @@ function social_connect_provider(string $token): void
         if (!@chmod($temp, 0600) || @fwrite($stream, $contents) !== strlen($contents) || !@fflush($stream) || !@rename($temp, $file)) {
             throw new RuntimeException('The server could not save the Apify token. Check storage permissions.');
         }
+        if (function_exists('opcache_invalidate')) @opcache_invalidate($file, true);
     } finally {
         fclose($stream);
         if (is_file($temp)) @unlink($temp);
