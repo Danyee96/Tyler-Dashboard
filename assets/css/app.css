@@ -708,6 +708,28 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
   background: var(--panel-gradient);
 }
 .creator-picker { width: min(230px, 100%); }
+#creator-filter {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; text-align: left; background: var(--surface); border: 1px solid var(--line-strong);
+}
+#creator-filter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#creator-filter i {
+  width: 8px; height: 8px; margin-right: 3px; flex-shrink: 0;
+  border-right: 2px solid var(--teal); border-bottom: 2px solid var(--teal); transform: rotate(45deg);
+}
+#creator-options {
+  position: fixed; inset: auto; margin: 0; padding: 5px; overflow: auto; overscroll-behavior: contain;
+  color: var(--text); background: var(--panel); border: 1px solid var(--line-strong);
+  border-radius: 12px; box-shadow: var(--workspace-shadow);
+}
+#creator-options button {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  border: 1px solid transparent; padding: 9px 10px; text-align: left; background: transparent;
+}
+#creator-options button:hover, #creator-options button:focus-visible { background: var(--surface-raised); }
+#creator-options button:focus-visible { outline-offset: -2px; }
+#creator-options button[aria-checked=true] { color: var(--teal); background: var(--surface-raised); }
+#creator-options button[aria-checked=false] .creator-option-check { visibility: hidden; }
 .creator-post-types { width: fit-content; max-width: 100%; flex-wrap: wrap; }
 .creator-post-types button { display: inline-flex; align-items: center; gap: 7px; }
 .creator-post-count {

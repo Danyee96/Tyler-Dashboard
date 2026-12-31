@@ -660,9 +660,18 @@ function creatorTracking(creators) {
     <div class="row between creator-tracking-controls">
       <div class="row">
         ${creatorStatusFilters('tracking')}
-        <label class="creator-picker"><select id="creator-filter" aria-label="Creator"><option value="">All creators</option>
-          ${creators.map(creator => `<option value="${Number(creator.id)}" ${creatorFilter.id === String(creator.id) ? 'selected' : ''}>${esc(creator.name)}</option>`).join('')}
-        </select></label>
+        <div class="creator-picker">
+          <button type="button" id="creator-filter" popovertarget="creator-options" aria-haspopup="menu"
+            aria-label="Creator: ${esc(visible.length === 1 && creatorFilter.id ? visible[0].name : 'All creators')}">
+            <span>${esc(creatorFilter.id ? visible[0]?.name : 'All creators')}</span><i aria-hidden="true"></i>
+          </button>
+          <div id="creator-options" popover role="menu" aria-label="Choose creator">
+            ${[['','All creators'], ...creators.map(creator => [String(Number(creator.id)),creator.name])].map(([value,label]) =>
+              `<button type="button" role="menuitemradio" aria-checked="${creatorFilter.id === value}" data-creator-choice="${value}" tabindex="-1">
+                <span>${esc(label)}</span><span class="creator-option-check" aria-hidden="true">✓</span>
+              </button>`).join('')}
+          </div>
+        </div>
       </div>
       ${can('creators.manage') ? '<button class="primary" data-edit-creator="new">+ Add creator</button>' : ''}
     </div>
@@ -999,6 +1008,46 @@ function prospectDialog(data, row, action, title) {
   };
 }
 
+function bindCreatorPicker(trigger, view, draw) {
+  const menu = $('#creator-options', view);
+  const options = $$('[data-creator-choice]', menu);
+  menu.addEventListener('beforetoggle', event => {
+    if (event.newState !== 'open') return;
+    const bounds = trigger.getBoundingClientRect();
+    const below = innerHeight - bounds.bottom - 14;
+    const above = bounds.top - 14;
+    const flip = below < 180 && above > below;
+    menu.style.left = bounds.left + 'px';
+    menu.style.width = bounds.width + 'px';
+    menu.style.maxHeight = Math.min(280, flip ? above : below) + 'px';
+    menu.style.top = flip ? 'auto' : bounds.bottom + 6 + 'px';
+    menu.style.bottom = flip ? innerHeight - bounds.top + 6 + 'px' : 'auto';
+  });
+  menu.addEventListener('toggle', event => {
+    if (event.newState === 'open') $('[aria-checked="true"]', menu)?.focus();
+  });
+  trigger.addEventListener('keydown', event => {
+    if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    if (!menu.matches(':popover-open')) menu.showPopover();
+    else options[event.key === 'ArrowDown' ? 0 : options.length - 1].focus();
+  });
+  menu.addEventListener('keydown', event => {
+    const index = options.indexOf(document.activeElement);
+    const last = options.length - 1;
+    const next = {ArrowDown:(index+1)%options.length, ArrowUp:(index+last)%options.length, Home:0, End:last}[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    options[next].focus();
+  });
+  options.forEach(option => option.onclick = () => {
+    creatorFilter.id = option.dataset.creatorChoice;
+    menu.hidePopover();
+    draw();
+    $('#creator-filter', view).focus();
+  });
+}
+
 async function renderCreators() {
   const page = S.page;
   const scope = page === 'creator-tracking' ? 'tracking' : 'overview';
@@ -1023,7 +1072,7 @@ async function renderCreators() {
       $(`[data-creator-post-type="${creatorPostType}"]`, view).focus();
     });
     const filter = $('#creator-filter', view);
-    if (filter) filter.onchange = () => { creatorFilter.id = filter.value; draw(); };
+    if (filter) bindCreatorPicker(filter, view, draw);
     $$('[data-creator-open]', view).forEach(button => button.onclick = () => {
       creatorFilter.id = button.dataset.creatorOpen;
       creatorFilter.tracking = 'All';
