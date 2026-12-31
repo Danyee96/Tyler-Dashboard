@@ -2211,7 +2211,7 @@ async function renderAudience() {
   $('#view').innerHTML = `<div ${canFetch ? 'data-social-poll' : ''}>
     <div class="row between"><h2>Current audience</h2><div class="row">
       <button type="button" id="audience-profiles">Connected profiles →</button>
-      ${canFetch ? `<button type="button" class="primary" id="audience-fetch" ${syncing ? 'disabled' : ''}>${syncing ? 'Fetching counts…' : 'Fetch audience counts'}</button>` : ''}
+      ${canFetch ? `<span class="muted small">${syncing ? 'Sync in progress · ' : ''}Daily at 6:00 a.m. Central</span>` : ''}
     </div></div>
     <section class="section card audience-hero"><div class="row between"><div><div class="muted">Combined followers and subscribers</div>
       <div class="big">${metricNumber(total)}</div></div><div class="company-segment" role="group" aria-label="Audience trend range">
@@ -2231,21 +2231,7 @@ async function renderAudience() {
     </section></div>`;
   $$('[data-audience-days]').forEach(button => button.onclick = () => { audienceDays = Number(button.dataset.audienceDays); refresh(); });
   $('#audience-profiles').onclick = () => go('socials');
-  const fetchButton = $('#audience-fetch');
-  if (fetchButton) fetchButton.onclick = async () => {
-    fetchButton.disabled = true;
-    fetchButton.textContent = 'Fetching counts…';
-    const result = await act('socials.audience_refresh', {});
-    if (S.page === 'audience') await refresh();
-    if (result && S.page === 'audience' && !S.busy) {
-      try {
-        await post('socials.poll');
-        if (S.page === 'audience') await refresh();
-      } catch (e) {
-        // The scheduled poll will retry.
-      }
-    }
-  };
+
 }
 async function openMetrics() {
   const m = S.metrics && S.page === 'audience' ? S.metrics : await get('metrics.get');

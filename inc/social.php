@@ -251,6 +251,13 @@ function social_fail(int $id, string $message, bool $clearRun = true): void
         ['error', mb_substr($message, 0, 255), social_time(3600), $id]);
 }
 
+/** The worker may dispatch during the 6 a.m. hour to allow for cron and queue delays. */
+function social_morning_slot(int $timestamp): ?DateTimeImmutable
+{
+    $central = (new DateTimeImmutable('@' . $timestamp))->setTimezone(new DateTimeZone('America/Chicago'));
+    return $central->format('H') === '06' ? $central->setTime(6, 0) : null;
+}
+
 /** One bounded provider call to start a background run; no long-running web requests. */
 function social_start(int $id, bool $manual = false): void
 {
@@ -258,7 +265,9 @@ function social_start(int $id, bool $manual = false): void
     if (!$account) return;
     try {
         if ($account['run_id']) return;
-        if (!$manual && $account['last_attempt'] && strtotime($account['last_attempt']) > time() - 3600) return;
+        $slot = social_morning_slot(time());
+        if (!$manual && !$slot) return;
+        if ($slot && $account['last_attempt'] && strtotime($account['last_attempt']) >= $slot->getTimestamp()) return;
         db_exec('UPDATE social_accounts SET last_attempt=?, next_sync=? WHERE id=?', [now(), social_time(social_interval()), $id]);
         $data = apify_request('POST', '/acts/' . SOCIAL_PLATFORMS[$account['platform']]['actor'] . '/runs', social_actor_input($account), [
             'timeout'=>180, 'maxItems'=>$account['platform'] === 'youtube' ? SOCIAL_FEED_BATCH : 1,
@@ -302,23 +311,28 @@ function social_collect(int $id): void
                 $published[$key] = $item;
             }
         }
-        try {
-            $stats = social_parse($account, $rows);
-        } catch (RuntimeException $e) {
-            if ($published) db_tx(fn() => social_feed_save($id, $published));
-            $terminal = true;
-            throw $e;
+        $slot = social_morning_slot((int)strtotime($account['last_attempt'] ?? ''));
+        $stats = null;
+        if ($slot) {
+            try {
+                $stats = social_parse($account, $rows);
+            } catch (RuntimeException $e) {
+                if ($published) db_tx(fn() => social_feed_save($id, $published));
+                $terminal = true;
+                throw $e;
+            }
         }
         db()->beginTransaction();
-        $name = $stats['display_name']; unset($stats['display_name']);
-        $applied=db_exec('UPDATE social_accounts SET display_name=?, last_synced=?, sync_status=?, run_id=NULL, last_error=NULL, next_sync=? WHERE id=? AND run_id=? AND sync_status<>\'archived\'', [$name, now(), 'ready', social_time(social_interval()), $id, $account['run_id']]);
+        $updates = ['sync_status'=>'ready', 'run_id'=>null, 'last_error'=>null, 'next_sync'=>null];
+        if ($stats !== null) $updates += ['display_name'=>$stats['display_name'], 'last_synced'=>now()];
+        $applied = db_update('social_accounts', $updates, "id=? AND run_id=? AND sync_status<>'archived'", [$id, $account['run_id']]);
         if (!$applied) { db()->rollBack(); return; }
-        $day = date('Y-m-d');
-        $stats['captured_at'] = now();
-        if (db_val('SELECT account_id FROM social_snapshots WHERE account_id=? AND snapshot_date=?', [$id, $day])) {
-            db_update('social_snapshots', $stats, 'account_id=? AND snapshot_date=?', [$id, $day]);
-        } else {
-            db_insert('social_snapshots', $stats + ['account_id'=>$id, 'snapshot_date'=>$day]);
+        if ($stats !== null) {
+            $day = $slot->format('Y-m-d');
+            if (!db_val('SELECT account_id FROM social_snapshots WHERE account_id=? AND snapshot_date=?', [$id, $day])) {
+                unset($stats['display_name']);
+                db_insert('social_snapshots', $stats + ['account_id'=>$id, 'snapshot_date'=>$day, 'captured_at'=>now()]);
+            }
         }
         social_feed_save($id, $published);
         db()->commit();
@@ -331,11 +345,12 @@ function social_collect(int $id): void
 
 function social_due(int $limit, bool $runs): array
 {
+    $slot = social_morning_slot(time());
+    if (!$runs && !$slot) return [];
     $condition = $runs
-        ? "run_id IS NOT NULL AND (next_sync IS NULL OR next_sync<=?)"
-        : 'run_id IS NULL AND (next_sync IS NULL OR next_sync<=?) AND (last_attempt IS NULL OR last_attempt<=?)';
-    $params = [now(), now()];
-    if (!$runs) $params[] = social_time(-3600);
+        ? 'run_id IS NOT NULL AND (next_sync IS NULL OR next_sync<=?)'
+        : 'run_id IS NULL AND (last_attempt IS NULL OR last_attempt<?)';
+    $params = [now(), $runs ? now() : date('Y-m-d H:i:s', $slot->getTimestamp())];
     return db_all("SELECT id FROM social_accounts WHERE is_active=1 AND platform<>'facebook' AND sync_status<>'archived'
         AND (locked_until IS NULL OR locked_until<?) AND ($condition)
         ORDER BY next_sync, id LIMIT " . max(1, min(100, $limit)), $params);
