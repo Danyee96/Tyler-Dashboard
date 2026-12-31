@@ -514,7 +514,7 @@ function bindCustomerCharts(series, partialDay, unit = 'customers added') {
 const creatorStatuses = ['Active', 'Inactive'];
 const creatorTabs = new Map();
 const creatorNoteDrafts = new Map();
-const creatorFilter = {overview:'All', tracking:'All', id:'', period:'all', from:'', to:'', month:''};
+const creatorFilter = {overview:'All', tracking:'All', id:'', postType:'all', period:'all', from:'', to:'', month:''};
 const creatorCurrency = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
 const creatorMoney = cents => creatorCurrency.format(cents / 100);
 const creatorSum = (rows, key) => rows.reduce((sum, row) => sum + Number(row[key]), 0);
@@ -523,7 +523,12 @@ const creatorContribution = row => Number(row.revenue) - creatorEarnings(row) - 
 const creatorDate = date => pretty(date, {month:'short', day:'numeric', year:'numeric'});
 const creatorMonth = month => pretty(month + '-01', {month:'long', year:'numeric'});
 
-const creatorPromotionCount = posts => posts.filter(post => String(post.grade ?? '').trim()).length;
+const creatorIsPromotion = post => String(post.grade ?? '').trim() !== '';
+const creatorPromotionCount = posts => posts.filter(creatorIsPromotion).length;
+function creatorVisiblePosts(posts, type) {
+  if (type === 'all') return posts;
+  return posts.filter(post => creatorIsPromotion(post) === (type === 'toolkit'));
+}
 
 function creatorStats(creator, posts = creator.posts, months = creator.months, partial = false) {
   return `<dl class="creator-stats"><div><dt>Promotions</dt><dd>${creatorPromotionCount(posts)}</dd></div>
@@ -594,7 +599,7 @@ function creatorOverview(creators) {
 
 function creatorRecords(creator, mode) {
   const content = mode === 'content';
-  const records = content ? creator.posts : creator.months;
+  const records = content ? creatorVisiblePosts(creator.posts, creatorFilter.postType) : creator.months;
   const manage = can('creators.manage');
   const headers = content ? ['Date','Content type','Link','Views','Timestamp','Grade','Notes'] :
     ['Month','Sales','Revenue','Retainer','Commission','Other costs','Creator earnings','Company contribution'];
@@ -615,7 +620,7 @@ function creatorRecords(creator, mode) {
             creatorMoney(creatorEarnings(row)), creatorMoney(creatorContribution(row))];
         return `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}${manage ?
           `<td><button class="iconbtn" data-creator-record="${Number(row.id)}" data-kind="${mode}">Edit</button></td>` : ''}</tr>`;
-      }).join('')}</tbody></table></div>` : `<p class="muted">No ${content ? 'promotions' : 'months'} logged yet.</p>`}`;
+      }).join('')}</tbody></table></div>` : `<p class="muted">${content ? 'No posts match this filter.' : 'No months logged yet.'}</p>`}`;
 }
 
 function creatorTaskDate(task) {
@@ -648,8 +653,12 @@ function creatorTasks(creator) {
 
 function creatorTracking(creators) {
   const visible = creators.filter(creator => !creatorFilter.id || String(creator.id) === creatorFilter.id);
-  return `<div class="row between creator-tracking-tools"><label>Creator<select id="creator-filter"><option value="">All creators</option>
+  return `<div class="row between creator-tracking-tools"><div class="row"><label>Creator<select id="creator-filter"><option value="">All creators</option>
     ${creators.map(creator => `<option value="${Number(creator.id)}" ${creatorFilter.id === String(creator.id) ? 'selected' : ''}>${esc(creator.name)}</option>`).join('')}</select></label>
+    <label>Post type<select id="creator-post-type">
+      ${[['all','All posts'],['toolkit','Toolkit mentions'],['general','General posts']].map(([value,label]) =>
+        `<option value="${value}" ${creatorFilter.postType === value ? 'selected' : ''}>${label}</option>`).join('')}
+    </select></label></div>
     ${can('creators.manage') ? '<button class="primary" data-edit-creator="new">+ Add creator</button>' : ''}</div>
     <div class="creator-lane">${visible.map(creator => {
       const id = Number(creator.id), mode = creatorTabs.get(id) || 'content';
@@ -997,6 +1006,12 @@ async function renderCreators() {
     const period = $('#creator-period', view);
     if (period) period.onchange = () => { creatorFilter.period = period.value; draw(); };
     $$('[data-creator-period]', view).forEach(input => input.onchange = () => { creatorFilter[input.dataset.creatorPeriod] = input.value; draw(); });
+    const postType = $('#creator-post-type', view);
+    if (postType) postType.onchange = () => {
+      creatorFilter.postType = postType.value;
+      draw();
+      $('#creator-post-type', view).focus();
+    };
     const filter = $('#creator-filter', view);
     if (filter) filter.onchange = () => { creatorFilter.id = filter.value; draw(); };
     $$('[data-creator-open]', view).forEach(button => button.onclick = () => {
