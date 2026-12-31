@@ -369,6 +369,7 @@ button.primary:hover:not(:disabled), .btnlink.primary:hover {
 .company-kpi { text-align: left; display: flex; flex-direction: column; min-height: 130px; }
 .company-kpi .row { width: 100%; }
 .company-kpi .statline { margin-top: auto; }
+.customer-view-tabs { margin-bottom: 12px; }
 .customer-toolbar { align-items: flex-start; margin-bottom: 12px; }
 .customer-periods { margin: 0; }
 .customer-dates { margin: 12px 0; align-items: end; }

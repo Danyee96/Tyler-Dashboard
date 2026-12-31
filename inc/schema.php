@@ -10,7 +10,7 @@ require_once __DIR__ . '/customers.php';
 
 require_once __DIR__ . '/creators.php';
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 
 /** Upgrades an existing install in place (run automatically on first request after an update). */
 function migrate(): void
@@ -35,6 +35,17 @@ function migrate(): void
     if ($v < 5) db()->exec(social_feed_schema($d === 'sqlite'));
     db()->exec(social_preview_schema($d === 'sqlite'));
     foreach (customer_schema($d === 'sqlite') as $sql) db()->exec($sql);
+    if ($v < 14) {
+        try {
+            db()->query('SELECT promo_code FROM customers WHERE 1=0');
+        } catch (PDOException $e) {
+            try {
+                db()->exec('ALTER TABLE customers ADD COLUMN promo_code VARCHAR(255) NULL');
+            } catch (PDOException $concurrent) {
+                db()->query('SELECT promo_code FROM customers WHERE 1=0');
+            }
+        }
+    }
     if ($v < 9) {
         try {
             db()->exec('ALTER TABLE posts ADD COLUMN tracking_metrics TEXT NULL');

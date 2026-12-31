@@ -10,7 +10,7 @@ function customer_schema(bool $sqlite): array
             record_key CHAR(64) PRIMARY KEY, person_key CHAR(64) NOT NULL, email VARCHAR(254) NOT NULL DEFAULT '',
             product VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(80) NOT NULL DEFAULT '',
             billing_interval VARCHAR(80) NOT NULL DEFAULT '', signup_date DATE NOT NULL,
-            renewal_date DATE NULL, cancellation_date DATE NULL $index
+            renewal_date DATE NULL, cancellation_date DATE NULL, promo_code VARCHAR(255) NULL $index
         )$engine",
         ...($sqlite ? ['CREATE INDEX IF NOT EXISTS customers_created ON customers(signup_date)',
             'CREATE INDEX IF NOT EXISTS customers_person ON customers(person_key, signup_date)'] : []),
@@ -61,6 +61,7 @@ function customer_csv(string $path): array
         'signup_date'=>['created','createdat','createddate','datecreated','signupdate','signup','purchasedat','purchasedate','joinedat','date','startdate','subscriptioncreated'],
         'product'=>['product','productname','plan','planname','offering'],
         'status'=>['status','subscriptionstatus','membershipstatus','customerstatus'],
+        'promo_code'=>['promocode','couponcode','discountcode','promotioncode'],
         'billing_interval'=>['interval','billinginterval','billingperiod','recurrence','frequency'],
         'renewal_date'=>['renewaldate','renewalat','renewat','renews','renewsdate','renewsat','nextrenewal','nextrenewaldate','nextbillingdate','renewedat','renewal'],
         'cancellation_date'=>['cancellationdate','canceldate','cancelledat','canceledat','cancelleddate','canceleddate','cancellation','endsat'],
@@ -118,7 +119,7 @@ function customer_csv(string $path): array
             }
             unset($row['source'], $row['person']);
             if (array_key_exists('email', $row)) $row['email'] = $email;
-            foreach (['product'=>255,'status'=>80,'billing_interval'=>80] as $field=>$length) {
+            foreach (['product'=>255,'status'=>80,'billing_interval'=>80,'promo_code'=>255] as $field=>$length) {
                 if (isset($row[$field])) $row[$field] = mb_substr($row[$field], 0, $length);
             }
             $row['person_key'] = hash('sha256', $email !== '' ? 'email:' . $email : 'customer:' . $person);
@@ -188,15 +189,25 @@ function customer_report(string $from, string $to, string $query, int $page): ar
     if ($from !== '') { $where .= ' AND signup_date>=?'; $params[] = $from; }
     if ($to !== '') { $where .= ' AND signup_date<=?'; $params[] = $to; }
     if ($query !== '') {
-        $where .= " AND (LOWER(email) LIKE ? ESCAPE '!' OR LOWER(product) LIKE ? ESCAPE '!' OR LOWER(status) LIKE ? ESCAPE '!' OR LOWER(billing_interval) LIKE ? ESCAPE '!')";
+        $where .= " AND (LOWER(email) LIKE ? ESCAPE '!' OR LOWER(product) LIKE ? ESCAPE '!' OR LOWER(status) LIKE ? ESCAPE '!' OR LOWER(billing_interval) LIKE ? ESCAPE '!' OR LOWER(promo_code) LIKE ? ESCAPE '!')";
         $pattern = '%' . strtr(mb_strtolower($query), ['!'=>'!!','%'=>'!%','_'=>'!_']) . '%';
-        array_push($params, $pattern, $pattern, $pattern, $pattern);
+        array_push($params, $pattern, $pattern, $pattern, $pattern, $pattern);
     }
     $offset = $page * 25;
-    $rows = db_all("SELECT email, product, status, billing_interval, signup_date, renewal_date, cancellation_date FROM customers
+    $rows = db_all("SELECT email, product, status, billing_interval, signup_date, renewal_date, cancellation_date, promo_code FROM customers
         WHERE $where ORDER BY signup_date DESC, record_key LIMIT 26 OFFSET $offset", $params);
     return ['daily'=>$daily,'total'=>$total,'average'=>$completeDays ? round($complete/$completeDays, 1) : null,
         'complete_days'=>$completeDays,'best'=>$best,'from'=>$start,'to'=>$end,'coverage'=>$coverage,
         'partial_day'=>$coverage && $start && $end && $coverage >= $start && $coverage <= $end ? $coverage : null,
         'records'=>array_slice($rows,0,25),'more'=>count($rows)>25,'page'=>$page];
+}
+
+function customer_promo_report(?string $from, ?string $to): array
+{
+    if (!$from || !$to || $from > $to) return ['codes'=>[], 'daily'=>[]];
+    $codes = db_all("SELECT UPPER(TRIM(promo_code)) AS code, COUNT(*) AS uses, COUNT(DISTINCT person_key) AS customers
+        FROM customers WHERE signup_date BETWEEN ? AND ? GROUP BY UPPER(TRIM(promo_code)) ORDER BY uses DESC, code", [$from, $to]);
+    $daily = db_all("SELECT signup_date AS day, COUNT(*) AS count FROM customers
+        WHERE signup_date BETWEEN ? AND ? AND TRIM(promo_code) <> '' GROUP BY signup_date ORDER BY signup_date", [$from, $to]);
+    return ['codes'=>$codes, 'daily'=>$daily];
 }

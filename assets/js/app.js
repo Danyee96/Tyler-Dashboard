@@ -268,7 +268,7 @@ function bindTasks(root, after = refresh) {
 
 /* ---------- 4. overview ---------- */
 /* ---------- company and customers ---------- */
-const customerView = { period:'all', from:'', to:'', q:'', page:0 };
+const customerView = { promo:false, period:'all', from:'', to:'', q:'', page:0 };
 const customerDateLabel = day => day ? pretty(day, {month:'short', day:'numeric', year:'numeric'}) : '—';
 const isCustomerDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && localDate(new Date(value + 'T12:00:00')) === value;
 
@@ -523,8 +523,10 @@ const creatorContribution = row => Number(row.revenue) - creatorEarnings(row) - 
 const creatorDate = date => pretty(date, {month:'short', day:'numeric', year:'numeric'});
 const creatorMonth = month => pretty(month + '-01', {month:'long', year:'numeric'});
 
+const creatorPromotionCount = posts => posts.filter(post => String(post.grade ?? '').trim()).length;
+
 function creatorStats(creator, posts = creator.posts, months = creator.months, partial = false) {
-  return `<dl class="creator-stats"><div><dt>Promotions</dt><dd>${posts.length}</dd></div>
+  return `<dl class="creator-stats"><div><dt>Promotions</dt><dd>${creatorPromotionCount(posts)}</dd></div>
     <div><dt>Tracked views</dt><dd>${metricNumber(creatorSum(posts,'views'))}</dd></div>
     <div><dt>Toolkit sales</dt><dd>${partial ? '—' : metricNumber(creatorSum(months,'sales'))}</dd></div></dl>`;
 }
@@ -567,7 +569,7 @@ function creatorOverview(creators) {
   });
   const posts = filtered.flatMap(row => row.posts), months = filtered.flatMap(row => row.months);
   const measures = [
-    ['Promotions posted', metricNumber(posts.length)], ['Tracked views', metricNumber(creatorSum(posts,'views'))],
+    ['Promotions posted', metricNumber(creatorPromotionCount(posts))], ['Tracked views', metricNumber(creatorSum(posts,'views'))],
     ['Toolkit sales', metricNumber(creatorSum(months,'sales'))], ['Revenue generated', creatorMoney(creatorSum(months,'revenue'))],
     ['Total spent', creatorMoney(months.reduce((sum,row) => sum + creatorEarnings(row) + Number(row.costs), 0))],
     ['Company contribution', creatorMoney(months.reduce((sum,row) => sum + creatorContribution(row), 0))],
@@ -1071,18 +1073,39 @@ async function renderCreators() {
   draw();
 }
 
+function customerPromoOverview(report, series) {
+  const codes = report.promo.codes;
+  const redemptions = codes.reduce((sum, row) => sum + (row.code ? Number(row.uses) : 0), 0);
+  const stats = [
+    ['Redemptions', redemptions],
+    ['Codes used', codes.filter(row => row.code).length],
+    ['Records without a code', codes.find(row => row.code === '')?.uses ?? 0],
+  ];
+  return `<div class="statgrid company-kpis">${stats.map(([label, value]) =>
+    `<div class="card"><div class="muted">${label}</div><div class="big">${metricNumber(value)}</div></div>`).join('')}</div>
+    <div class="section two customer-charts"><section class="card"><h2>Promo code performance</h2>
+      <div class="tablewrap"><table class="grid"><thead><tr><th scope="col">Promo code</th><th scope="col">Uses</th><th scope="col">Customers</th><th scope="col">Share of code uses</th></tr></thead>
+      <tbody>${codes.map(row => `<tr><td>${esc(row.code ?? 'Unknown') || 'No code'}</td><td>${metricNumber(row.uses)}</td><td>${metricNumber(row.customers)}</td>
+        <td>${row.code && redemptions ? (100 * row.uses / redemptions).toFixed(1) + '%' : '—'}</td></tr>`).join('') || '<tr><td colspan="4">No records in this period.</td></tr>'}</tbody></table></div>
+    </section>${customerChart(series, false, {title:'Code usage over time', empty:'No promo codes used in this period.'})}</div>`;
+}
+
 async function renderCustomers() {
-  const {from,to,q,page,period} = customerView;
-  const report = await get('customers.report', {from,to,q,page});
-  if (S.page !== 'customers' || from !== customerView.from || to !== customerView.to || q !== customerView.q || page !== customerView.page || period !== customerView.period) return;
-  const series = customerSeries(report);
+  const {from,to,q,page,period,promo} = customerView;
+  const report = await get('customers.report', {from,to,q,page,promo:promo ? '1' : '0'});
+  if (S.page !== 'customers' || from !== customerView.from || to !== customerView.to || q !== customerView.q || page !== customerView.page || period !== customerView.period || promo !== customerView.promo) return;
+  const series = customerSeries(promo ? {...report, daily:report.promo.daily} : report);
   const periods = [{id:'all',name:'All time'}, ...report.campaigns, {id:'specific',name:'Specific date'}];
   const buttons = periods.map(item => `<button type="button" data-customer-period="${esc(item.id)}" aria-pressed="${item.id === period}">${esc(item.name)}</button>`).join('');
   const rowHtml = report.records.map(row => `<tr>${[
-    row.status, row.billing_interval, row.product, row.email,
+    row.status, row.billing_interval, row.product, row.email, row.promo_code ?? 'Unknown',
     row.signup_date, row.renewal_date, row.cancellation_date
-  ].map(value => `<td>${esc(value || '—')}</td>`).join('')}</tr>`).join('');
+  ].map((value,index) => `<td>${index === 4 ? `<span class="pill">${esc(value || 'No code')}</span>` : esc(value || '—')}</td>`).join('')}</tr>`).join('');
   $('#view').innerHTML = `
+    <div class="row published-filters customer-view-tabs" role="group" aria-label="Customer views">
+      <button data-customer-view="records" aria-pressed="${!promo}">Customers</button>
+      <button data-customer-view="promo" aria-pressed="${promo}">Promo Codes</button>
+    </div>
     <div class="row between customer-toolbar"><div class="row published-filters customer-periods" role="group" aria-label="Customer report period">${buttons}</div>
       ${can('customers.manage') ? '<div class="row"><button id="customer-campaigns">Manage campaigns</button><button class="primary" id="customer-import">Import CSV</button></div>' : ''}</div>
     ${period === 'specific' ? `<form id="customer-dates" class="row customer-dates">
@@ -1090,7 +1113,7 @@ async function renderCustomers() {
       ${customerDateField('to', 'Through', to)}<button>Apply dates</button>
     </form>` : ''}
     ${report.from && report.to ? `<p class="muted small">${customerDateLabel(report.from)} – ${customerDateLabel(report.to)}${report.partial_day ? ' · ' + customerDateLabel(report.partial_day) + ' may be partial' : ''}</p>` : ''}
-    <div class="statgrid company-kpis">
+    ${promo ? customerPromoOverview(report, series) : `<div class="statgrid company-kpis">
       <div class="card"><div class="muted">Customers</div><div class="big accent">${metricNumber(report.total)}</div><div class="statline">First signups in this period</div></div>
       <div class="card"><div class="muted">Average per complete day</div><div class="big">${metricNumber(report.average)}</div><div class="statline">${report.complete_days} complete days</div></div>
       <div class="card"><div class="muted">Best day in period</div><div class="big">${metricNumber(report.best?.count)}</div><div class="statline">${report.best ? customerDateLabel(report.best.day) : 'No signups'}</div></div>
@@ -1100,11 +1123,15 @@ async function renderCustomers() {
       <h2>Customer records</h2>
       <p class="muted small">${report.coverage ? 'Export through ' + customerDateLabel(report.coverage) : 'Customer records will appear after an import.'}${report.imported_at ? ' · Last imported ' + ago(report.imported_at) : ''}</p>
       <form id="customer-search" class="row"><input type="search" name="q" aria-label="Search customer records" placeholder="Search customer records" value="${esc(q)}"><button>Search</button></form>
-      <div class="tablewrap"><table class="grid"><thead><tr>${['Status','Interval','Product','Email','Created','Renewal date','Cancellation date'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
-      <tbody>${rowHtml || '<tr><td colspan="7" class="muted">No matching records.</td></tr>'}</tbody></table></div>
+      <div class="tablewrap"><table class="grid"><thead><tr>${['Status','Interval','Product','Email','Promo code','Created','Renewal date','Cancellation date'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${rowHtml || '<tr><td colspan="8" class="muted">No matching records.</td></tr>'}</tbody></table></div>
       ${page || report.more ? `<div class="row between customer-pagination"><button id="customer-prev" ${page ? '' : 'disabled'}>Previous</button><span class="muted small">Page ${page+1}</span><button id="customer-next" ${report.more ? '' : 'disabled'}>Next</button></div>` : ''}
-    </section>`;
-  bindCustomerCharts(series, report.partial_day);
+    </section>`}`;
+  bindCustomerCharts(series, report.partial_day, promo ? 'code uses' : 'customers added');
+  $$('[data-customer-view]').forEach(button => button.onclick = () => {
+    customerView.promo = button.dataset.customerView === 'promo';
+    refresh();
+  });
   $$('[data-customer-period]').forEach(button => button.onclick = async () => {
     const id = button.dataset.customerPeriod;
     const campaign = report.campaigns.find(c => c.id === id);
@@ -1124,7 +1151,7 @@ async function renderCustomers() {
     Object.assign(customerView,{from,to,page:0});
     refresh();
   };
-  $('#customer-search').onsubmit = e => {
+  if ($('#customer-search')) $('#customer-search').onsubmit = e => {
     e.preventDefault();
     Object.assign(customerView,{q:e.currentTarget.elements.q.value.trim(),page:0});
     refresh();
