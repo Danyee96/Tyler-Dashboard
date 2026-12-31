@@ -653,13 +653,23 @@ function creatorTasks(creator) {
 
 function creatorTracking(creators) {
   const visible = creators.filter(creator => !creatorFilter.id || String(creator.id) === creatorFilter.id);
-  return `<div class="row between creator-tracking-tools"><div class="row"><label>Creator<select id="creator-filter"><option value="">All creators</option>
-    ${creators.map(creator => `<option value="${Number(creator.id)}" ${creatorFilter.id === String(creator.id) ? 'selected' : ''}>${esc(creator.name)}</option>`).join('')}</select></label>
-    <label>Post type<select id="creator-post-type">
-      ${[['all','All posts'],['toolkit','Toolkit mentions'],['general','General posts']].map(([value,label]) =>
-        `<option value="${value}" ${creatorFilter.postType === value ? 'selected' : ''}>${label}</option>`).join('')}
-    </select></label></div>
-    ${can('creators.manage') ? '<button class="primary" data-edit-creator="new">+ Add creator</button>' : ''}</div>
+  const posts = visible.flatMap(creator => creator.posts);
+  const mentions = creatorPromotionCount(posts);
+  const postTypes = [['all','All posts',posts.length],['toolkit','Toolkit mentions',mentions],['general','General posts',posts.length - mentions]];
+  return `<div class="creator-tracking-tools">
+    <div class="row between creator-tracking-controls">
+      <div class="row">
+        ${creatorStatusFilters('tracking')}
+        <label class="creator-picker"><select id="creator-filter" aria-label="Creator"><option value="">All creators</option>
+          ${creators.map(creator => `<option value="${Number(creator.id)}" ${creatorFilter.id === String(creator.id) ? 'selected' : ''}>${esc(creator.name)}</option>`).join('')}
+        </select></label>
+      </div>
+      ${can('creators.manage') ? '<button class="primary" data-edit-creator="new">+ Add creator</button>' : ''}
+    </div>
+    <div class="company-segment creator-post-types" role="group" aria-label="Post type">
+      ${postTypes.map(([value,label,count]) => `<button type="button" data-creator-post-type="${value}" aria-pressed="${creatorFilter.postType === value}">${label} <span class="creator-post-count">${metricNumber(count)}</span></button>`).join('')}
+    </div>
+    </div>
     <div class="creator-lane">${visible.map(creator => {
       const id = Number(creator.id), mode = creatorTabs.get(id) || 'content';
       return `<article class="card creator-portal" data-creator-id="${id}">
@@ -1001,17 +1011,17 @@ async function renderCreators() {
     const creators = data.creators.filter(creator => creatorFilter[scope] === 'All' || creator.status === creatorFilter[scope]);
     if (scope === 'tracking' && !creators.some(creator => String(creator.id) === creatorFilter.id)) creatorFilter.id = '';
     const view = $('#view');
-    view.innerHTML = `<div class="row creator-filters">${creatorStatusFilters(scope)}</div>${scope === 'overview' ? creatorOverview(creators) : creatorTracking(creators)}`;
+    view.innerHTML = scope === 'overview' ? `<div class="row creator-filters">${creatorStatusFilters(scope)}</div>${creatorOverview(creators)}` : creatorTracking(creators);
     $$('[data-creator-status]', view).forEach(button => button.onclick = () => { creatorFilter[scope] = button.dataset.creatorStatus; draw(); });
     const period = $('#creator-period', view);
     if (period) period.onchange = () => { creatorFilter.period = period.value; draw(); };
     $$('[data-creator-period]', view).forEach(input => input.onchange = () => { creatorFilter[input.dataset.creatorPeriod] = input.value; draw(); });
-    const postType = $('#creator-post-type', view);
-    if (postType) postType.onchange = () => {
-      creatorFilter.postType = postType.value;
+    $$('[data-creator-post-type]', view).forEach(button => button.onclick = () => {
+      const {creatorPostType} = button.dataset;
+      creatorFilter.postType = creatorPostType;
       draw();
-      $('#creator-post-type', view).focus();
-    };
+      $(`[data-creator-post-type="${creatorPostType}"]`, view).focus();
+    });
     const filter = $('#creator-filter', view);
     if (filter) filter.onchange = () => { creatorFilter.id = filter.value; draw(); };
     $$('[data-creator-open]', view).forEach(button => button.onclick = () => {

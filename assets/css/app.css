@@ -697,8 +697,28 @@ dialog.customer-date-picker::backdrop { background: transparent; backdrop-filter
 .creator-filters { margin-bottom: 14px; }
 .creator-period { align-items: end; margin-bottom: 18px; }
 .creator-period label, .creator-tracking-tools label { margin: 0; }
-.creator-period input, .creator-period select, .creator-tracking-tools select { margin-top: 6px; }
-.creator-tracking-tools { margin-bottom: 16px; align-items: end; }
+.creator-period input, .creator-period select { margin-top: 6px; }
+.creator-tracking-tools {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-gradient);
+}
+.creator-picker { width: min(230px, 100%); }
+.creator-post-types { width: fit-content; max-width: 100%; flex-wrap: wrap; }
+.creator-post-types button { display: inline-flex; align-items: center; gap: 7px; }
+.creator-post-count {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.creator-post-types button[aria-pressed=true] .creator-post-count { color: var(--teal); }
 .creator-roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
 .creator-identity { min-width: 0; overflow-wrap: anywhere; }
 .creator-avatar { flex: 0 0 48px; width: 48px; height: 48px; object-fit: cover; border-radius: 14px; }
