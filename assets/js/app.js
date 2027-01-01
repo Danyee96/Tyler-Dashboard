@@ -1149,24 +1149,27 @@ async function renderCreators() {
 
 function customerPromoOverview(report, series) {
   const codes = report.promo.codes;
-  const redemptions = codes.reduce((sum, row) => sum + (row.code ? Number(row.uses) : 0), 0);
+  const imported = codes.filter(row => row.code && !row.manual);
+  const redemptions = imported.reduce((sum, row) => sum + Number(row.uses), 0);
+  const manual = codes.find(row => row.manual);
   const stats = [
     ['Redemptions', redemptions],
-    ['Codes used', codes.filter(row => row.code).length],
+    [manual ? 'Black Friday sales' : 'Codes used', manual?.uses ?? imported.length],
     ['Records without a code', codes.find(row => row.code === '')?.uses ?? 0],
   ];
   return `<div class="statgrid company-kpis">${stats.map(([label, value]) =>
     `<div class="card"><div class="muted">${label}</div><div class="big">${metricNumber(value)}</div></div>`).join('')}</div>
     <div class="section two customer-charts"><section class="card"><h2>Promo code performance</h2>
       <div class="tablewrap"><table class="grid"><thead><tr><th scope="col">Promo code</th><th scope="col">Uses</th><th scope="col">Customers</th><th scope="col">Share of code uses</th></tr></thead>
-      <tbody>${codes.map(row => `<tr><td>${esc(row.code ?? 'Unknown') || 'No code'}</td><td>${metricNumber(row.uses)}</td><td>${metricNumber(row.customers)}</td>
-        <td>${row.code && redemptions ? (100 * row.uses / redemptions).toFixed(1) + '%' : '—'}</td></tr>`).join('') || '<tr><td colspan="4">No records in this period.</td></tr>'}</tbody></table></div>
+      <tbody>${codes.map(row => `<tr><td>${esc(row.code ?? 'Unknown') || 'No code'}${row.manual ? ' <span class="pill">Manual</span>' : ''}</td><td>${metricNumber(row.uses)}</td><td>${metricNumber(row.customers)}</td>
+        <td>${row.code && !row.manual && redemptions ? (100 * row.uses / redemptions).toFixed(1) + '%' : '—'}</td></tr>`).join('') || '<tr><td colspan="4">No records in this period.</td></tr>'}</tbody></table></div>
+    ${manual ? '<p class="muted small">Black Friday is a historical sales total. The chart shows dated code redemptions.</p>' : ''}
     </section>${customerChart(series, false, {title:'Code usage over time', empty:'No promo codes used in this period.'})}</div>`;
 }
 
 async function renderCustomers() {
   const {from,to,q,page,period,promo} = customerView;
-  const report = await get('customers.report', {from,to,q,page,promo:promo ? '1' : '0'});
+  const report = await get('customers.report', {from,to,q,page,period,promo:promo ? '1' : '0'});
   if (S.page !== 'customers' || from !== customerView.from || to !== customerView.to || q !== customerView.q || page !== customerView.page || period !== customerView.period || promo !== customerView.promo) return;
   const series = customerSeries(promo ? {...report, daily:report.promo.daily} : report);
   const periods = [{id:'all',name:'All time'}, ...report.campaigns, {id:'specific',name:'Specific date'}];

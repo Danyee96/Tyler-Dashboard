@@ -291,7 +291,7 @@ $routes['customers.report'] = function () {
     $to = str_in('to', 10);
     if (($from && !valid_date($from)) || ($to && !valid_date($to)) || ($from && $to && $from > $to)) fail('Choose a valid date range.');
     $report = customer_report($from, $to, str_in('q', 120), max(0,min(100000,(int)in('page',0))));
-    if (in('promo') === '1') $report['promo'] = customer_promo_report($report['from'], $report['to']);
+    if (in('promo') === '1') $report['promo'] = customer_promo_report($report['from'], $report['to'], $from === '' && $to === '' && in('period') === 'all');
     return $report + ['campaigns'=>customer_campaigns(),'today'=>date('Y-m-d'),'imported_at'=>setting('customer_imported_at')];
 };
 

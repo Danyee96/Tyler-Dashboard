@@ -202,12 +202,31 @@ function customer_report(string $from, string $to, string $query, int $page): ar
         'records'=>array_slice($rows,0,25),'more'=>count($rows)>25,'page'=>$page];
 }
 
-function customer_promo_report(?string $from, ?string $to): array
+function customer_promo_report(?string $from, ?string $to, bool $allTime = false): array
 {
     if (!$from || !$to || $from > $to) return ['codes'=>[], 'daily'=>[]];
     $codes = db_all("SELECT UPPER(TRIM(promo_code)) AS code, COUNT(*) AS uses, COUNT(DISTINCT person_key) AS customers
         FROM customers WHERE signup_date BETWEEN ? AND ? GROUP BY UPPER(TRIM(promo_code)) ORDER BY uses DESC, code", [$from, $to]);
     $daily = db_all("SELECT signup_date AS day, COUNT(*) AS count FROM customers
         WHERE signup_date BETWEEN ? AND ? AND TRIM(promo_code) <> '' GROUP BY signup_date ORDER BY signup_date", [$from, $to]);
+    $manual = $allTime ? json_decode((string)setting('customer_promo_attribution', ''), true) : null;
+    if ($manual && valid_date($manual['through'] ?? '') && $from <= $manual['through'] && $to >= $manual['through']) {
+        $eligible = (int)db_val("SELECT COUNT(*) FROM customers WHERE signup_date BETWEEN ? AND ?
+            AND (promo_code IS NULL OR TRIM(promo_code) = '')", [$from, $manual['through']]);
+        if ($eligible >= (int)$manual['sales']) {
+            $remaining = 0;
+            $known = [];
+            foreach ($codes as $row) {
+                if ($row['code'] === null || $row['code'] === '') $remaining += (int)$row['uses'];
+                else $known[] = $row;
+            }
+            $codes = [
+                ['code'=>'Black Friday', 'uses'=>(int)$manual['sales'], 'customers'=>null, 'manual'=>true],
+                ['code'=>'', 'uses'=>$eligible - (int)$manual['sales'], 'customers'=>null],
+                ...$known,
+            ];
+            if ($remaining > $eligible) $codes[] = ['code'=>null, 'uses'=>$remaining - $eligible, 'customers'=>null];
+        }
+    }
     return ['codes'=>$codes, 'daily'=>$daily];
 }
