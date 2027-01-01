@@ -1174,10 +1174,19 @@ async function renderCustomers() {
   const series = customerSeries(promo ? {...report, daily:report.promo.daily} : report);
   const periods = [{id:'all',name:'All time'}, ...report.campaigns, {id:'specific',name:'Specific date'}];
   const buttons = periods.map(item => `<button type="button" data-customer-period="${esc(item.id)}" aria-pressed="${item.id === period}">${esc(item.name)}</button>`).join('');
-  const rowHtml = report.records.map(row => `<tr>${[
-    row.status, row.billing_interval, row.product, row.email, row.promo_code ?? 'Unknown',
-    row.signup_date, row.renewal_date, row.cancellation_date
-  ].map((value,index) => `<td>${index === 4 ? `<span class="pill">${esc(value || 'No code')}</span>` : esc(value || '—')}</td>`).join('')}</tr>`).join('');
+  const rowHtml = report.records.map(row => {
+    const status = row.status || 'Unknown';
+    const tone = {active:'active', canceled:'ended', cancelled:'ended', expired:'ended', paused:'paused', trialing:'paused'}[status.toLowerCase()] || 'neutral';
+    const lifecycle = [['Renews', row.renewal_date], ['Cancelled', row.cancellation_date]]
+      .filter(([,date]) => date).map(([label,date]) => `<span class="customer-record-secondary">${label} ${esc(customerDateLabel(date))}</span>`).join('');
+    return `<tr>
+      <td><strong class="customer-email">${esc(row.email || 'Email unavailable')}</strong>${row.product ? `<span class="customer-record-secondary">${esc(row.product)}</span>` : ''}</td>
+      <td><span class="customer-record-badge" data-tone="${tone}">${esc(status)}</span>${row.billing_interval ? `<span class="customer-record-secondary customer-interval">${esc(row.billing_interval)}</span>` : ''}</td>
+      <td><span class="customer-record-badge" data-tone="${row.promo_code ? 'promo' : 'neutral'}">${esc(row.promo_code ?? 'Unknown') || 'No code'}</span></td>
+      <td><time datetime="${esc(row.signup_date)}">${esc(customerDateLabel(row.signup_date))}</time>${lifecycle}</td>
+    </tr>`;
+  }).join('');
+  const recordStart = page * 25 + 1;
   $('#view').innerHTML = `
     <div class="row published-filters customer-view-tabs" role="group" aria-label="Customer views">
       <button data-customer-view="records" aria-pressed="${!promo}">Customers</button>
@@ -1196,13 +1205,25 @@ async function renderCustomers() {
       <div class="card"><div class="muted">Best day in period</div><div class="big">${metricNumber(report.best?.count)}</div><div class="statline">${report.best ? customerDateLabel(report.best.day) : 'No signups'}</div></div>
     </div>
     <div class="section two customer-charts">${customerChart(series,true)}${customerChart(series,false)}</div>
-    <section class="section card customer-records">
-      <h2>Customer records</h2>
-      <p class="muted small">${report.coverage ? 'Export through ' + customerDateLabel(report.coverage) : 'Customer records will appear after an import.'}${report.imported_at ? ' · Last imported ' + ago(report.imported_at) : ''}</p>
-      <form id="customer-search" class="row"><input type="search" name="q" aria-label="Search customer records" placeholder="Search customer records" value="${esc(q)}"><button>Search</button></form>
-      <div class="tablewrap"><table class="grid"><thead><tr>${['Status','Interval','Product','Email','Promo code','Created','Renewal date','Cancellation date'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
-      <tbody>${rowHtml || '<tr><td colspan="8" class="muted">No matching records.</td></tr>'}</tbody></table></div>
-      ${page || report.more ? `<div class="row between customer-pagination"><button id="customer-prev" ${page ? '' : 'disabled'}>Previous</button><span class="muted small">Page ${page+1}</span><button id="customer-next" ${report.more ? '' : 'disabled'}>Next</button></div>` : ''}
+    <section class="section card customer-records" aria-labelledby="customer-records-title">
+      <div class="row between customer-records-header">
+        <div><h2 id="customer-records-title">Customer records</h2>
+          <p class="muted small">${report.coverage ? 'Export through ' + customerDateLabel(report.coverage) : 'Customer records will appear after an import.'}${report.imported_at ? ' · Last imported ' + ago(report.imported_at) : ''}</p>
+        </div>
+        <form id="customer-search" role="search" aria-label="Customer records">
+          <input type="search" name="q" aria-label="Search customer records" placeholder="Email, product, or promo code" value="${esc(q)}">
+          <button type="submit">Search</button>
+          ${q ? '<button id="customer-clear-search" type="button">Clear</button>' : ''}
+        </form>
+      </div>
+      <div class="tablewrap customer-records-table" tabindex="0" role="region" aria-label="Customer records table">
+        <table class="grid"><thead><tr>${['Customer','Subscription','Promo code','Signup & billing'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+        <tbody>${rowHtml || `<tr><td colspan="4" class="empty">${q ? 'No customers match your search.' : 'No customer records in this period.'}</td></tr>`}</tbody></table>
+      </div>
+      ${report.records.length || page ? `<div class="row between customer-pagination">
+        <span class="muted small" role="status">${report.records.length ? `Showing records ${metricNumber(recordStart)}–${metricNumber(recordStart + report.records.length - 1)}` : 'No records on this page'}</span>
+        ${page || report.more ? `<div class="row" aria-label="Customer record pages"><button id="customer-prev" ${page ? '' : 'disabled'}>Previous</button><button id="customer-next" ${report.more ? '' : 'disabled'}>Next</button></div>` : ''}
+      </div>` : ''}
     </section>`}`;
   bindCustomerCharts(series, report.partial_day, promo ? 'code uses' : 'customers added');
   $$('[data-customer-view]').forEach(button => button.onclick = () => {
@@ -1232,6 +1253,11 @@ async function renderCustomers() {
     e.preventDefault();
     Object.assign(customerView,{q:e.currentTarget.elements.q.value.trim(),page:0});
     refresh();
+  };
+  if ($('#customer-clear-search')) $('#customer-clear-search').onclick = async () => {
+    Object.assign(customerView,{q:'',page:0});
+    await refresh();
+    $('#customer-search input')?.focus();
   };
   if ($('#customer-prev')) $('#customer-prev').onclick = () => { customerView.page--; refresh(); };
   if ($('#customer-next')) $('#customer-next').onclick = () => { customerView.page++; refresh(); };
