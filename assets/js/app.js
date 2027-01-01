@@ -536,11 +536,17 @@ function creatorStats(creator, posts = creator.posts, months = creator.months, p
     <div><dt>Toolkit sales</dt><dd>${partial ? '—' : metricNumber(creatorSum(months,'sales'))}</dd></div></dl>`;
 }
 
-function creatorIdentity(creator) {
+function creatorIdentity(creator, compact = false) {
+  const channel = creator.platform || '';
+  const linked = compact && trackerLink(channel);
+  const profile = linked ? new URL(channel) : null;
+  const channelLabel = profile?.pathname.split('/').find(part => part.startsWith('@')) || profile?.hostname.replace(/^www\./, '') || channel;
   return `<div class="row creator-identity">
     ${trackerLink(creator.photo) ? `<img class="creator-avatar" src="${esc(creator.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` :
       `<span class="avatar creator-avatar" aria-hidden="true">${esc(initials(creator.name))}</span>`}
-    <div><h2>${esc(creator.name)}</h2><span class="muted">${esc(creator.platform)}</span></div>
+    <div class="creator-identity-text"><h2>${esc(creator.name)}</h2>${linked ?
+      `<a class="creator-channel" href="${esc(channel)}" target="_blank" rel="noopener noreferrer" title="${esc(channel)}"><span>${esc(channelLabel)}</span> <span aria-hidden="true">↗</span></a>` :
+      `<span class="muted">${esc(channel)}</span>`}</div>
     ${can('creators.manage') ? `<select data-creator-set-status="${Number(creator.id)}" aria-label="Status for ${esc(creator.name)}">
       ${creatorStatuses.map(status => `<option ${status === creator.status ? 'selected' : ''}>${status}</option>`).join('')}</select>` :
       `<span class="pill creator-status" data-status="${esc(creator.status)}">${esc(creator.status)}</span>`}
@@ -589,11 +595,11 @@ function creatorOverview(creators) {
   </div>${valid ? `<div class="statgrid creator-metrics">${measures.map(([label,value], index) =>
     `<div class="card"><span class="muted">${label}</span><div class="big">${partial && index >= 2 ? '—' : value}</div></div>`).join('')}</div>
     ${partial ? '<p class="notice">Sales and finance totals require a full month or a reporting date for each overlapping finance record.</p>' : ''}
-    <div class="section creator-roster">${filtered.map(({creator,posts,months,incomplete}) => `<article class="card">
-      ${creatorIdentity(creator)}${creatorStats(creator,posts,months,incomplete)}
+    <div class="section creator-roster">${filtered.map(({creator,posts,months,incomplete}) => `<article class="card creator-summary-card">
+      ${creatorIdentity(creator, true)}${creatorStats(creator,posts,months,incomplete)}
       ${creator.tasks.some(task => !Number(task.done)) ? `<div class="creator-next"><span class="muted small">Next step</span>
         <button data-creator-open="${Number(creator.id)}" data-open-tasks>${esc(creator.tasks.find(task => !Number(task.done)).title)} →</button></div>` : ''}
-      <button data-creator-open="${Number(creator.id)}">Open tracker →</button></article>`).join('') || '<p class="muted">No creators match this status.</p>'}</div>`
+      <button class="creator-open-tracker" data-creator-open="${Number(creator.id)}">Open tracker <span aria-hidden="true">→</span></button></article>`).join('') || '<p class="muted">No creators match this status.</p>'}</div>`
   : '<p class="notice">Choose a valid reporting period.</p>'}`;
 }
 
